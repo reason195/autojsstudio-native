@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AutoJs6 Mobile Studio</string>
+    <string name="accessibility_service_label">AutoJs6 Studio 控件服务</string>
+    <string name="accessibility_service_description">读取当前窗口控件树并执行点击、输入、返回等操作，仅在用户主动发起或 AI 设备助手执行任务时使用。</string>
+    <string name="notification_channel_capture">屏幕捕获</string>
+    <string name="notification_channel_overlay">悬浮控制台</string>
+    <string name="notification_capture_title">屏幕捕获运行中</string>
+    <string name="notification_capture_text">用于取色、框选和提供给设备助手的截图</string>
+    <string name="notification_overlay_title">悬浮控制台运行中</string>
+    <string name="notification_overlay_text">点击悬浮球可拾色、框选或停止</string>
+    <string name="capture_stop">停止捕获</string>
+    <string name="overlay_stop">停止悬浮窗</string>
+</resources>

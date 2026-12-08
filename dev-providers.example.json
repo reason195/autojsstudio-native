@@ -1,0 +1,34 @@
+{
+  "ai": [
+    {
+      "name": "本地 OpenAI 兼容服务",
+      "provider": "local-openai-compatible",
+      "baseUrl": "http://192.168.1.12:3425/v1",
+      "model": "zcode/GLM-5.4",
+      "apiKey": "REPLACE_WITH_KEY",
+      "default": true
+    },
+    {
+      "name": "云端 OpenAI 兼容服务",
+      "provider": "openai-compatible",
+      "baseUrl": "https://api.example.com/v1",
+      "model": "zcode/GLM-5.4",
+      "apiKey": "REPLACE_WITH_KEY",
+      "default": false
+    }
+  ],
+  "mcp": [
+    {
+      "name": "AutoJs6 · 测试机",
+      "endpoint": "http://192.168.1.17:9637/mcp",
+      "token": "REPLACE_WITH_TOKEN",
+      "default": true
+    },
+    {
+      "name": "ProxyPin · 测试机",
+      "endpoint": "http://192.168.1.17:9127/mcp",
+      "token": "REPLACE_WITH_TOKEN",
+      "default": false
+    }
+  ]
+}

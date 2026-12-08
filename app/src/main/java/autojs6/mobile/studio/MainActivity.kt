@@ -1,0 +1,115 @@
+package autojs6.mobile.studio
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
+import autojs6.mobile.studio.native.capture.ScreenCaptureService
+import autojs6.mobile.studio.ui.StudioRoot
+import autojs6.mobile.studio.ui.StudioViewModel
+import autojs6.mobile.studio.ui.theme.StudioTheme
+
+class MainActivity : ComponentActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            val viewModel: StudioViewModel = viewModel()
+            val context = androidx.compose.ui.platform.LocalContext.current
+
+            val captureLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartActivityForResult(),
+            ) { result ->
+                val data = result.data
+                if (result.resultCode == Activity.RESULT_OK && data != null) {
+                    ScreenCaptureService.start(context, result.resultCode, data)
+                    viewModel.onProjectionStarted()
+                } else {
+                    viewModel.reportError(IllegalStateException("未授权屏幕捕获。"))
+                }
+            }
+
+            val safLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.OpenDocumentTree(),
+            ) { uri ->
+                uri?.let(viewModel::attachSaf)
+            }
+
+            val notificationLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission(),
+            ) { }
+
+            LaunchedEffect(Unit) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.POST_NOTIFICATIONS,
+                    ) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+
+            val lifecycleOwner = LocalLifecycleOwner.current
+            DisposableEffect(lifecycleOwner) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        viewModel.refreshNativeStatus()
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
+
+            StudioTheme {
+                StudioRoot(
+                    viewModel = viewModel,
+                    onRequestCapture = {
+                        val manager = context.getSystemService(MediaProjectionManager::class.java)
+                        captureLauncher.launch(manager.createScreenCaptureIntent())
+                    },
+                    onPickSaf = {
+                        safLauncher.launch(null)
+                    },
+                    onOpenAccessibility = {
+                        runCatching {
+                            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        }.onFailure {
+                            viewModel.reportError(IllegalStateException("无法打开无障碍设置：${it.message}"))
+                        }
+                    },
+                    onOpenOverlayPermission = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    Uri.parse("package:${context.packageName}"),
+                                ),
+                            )
+                        }.onFailure {
+                            viewModel.reportError(IllegalStateException("无法打开悬浮窗权限设置：${it.message}"))
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
