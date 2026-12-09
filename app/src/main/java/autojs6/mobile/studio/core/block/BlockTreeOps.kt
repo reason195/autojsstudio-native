@@ -68,6 +68,11 @@ object BlockTreeOps {
         BlockType.SLEEP -> mapOf("ms" to jsonNumber(1000))
         BlockType.INTENT -> mapOf("url" to jsonText("https://example.com"))
         BlockType.CLICK_SELECTOR -> mapOf("text" to jsonText("签到"), "timeout" to jsonNumber(3000))
+        BlockType.LONG_CLICK_SELECTOR, BlockType.WAIT_FOR_SELECTOR ->
+            mapOf("text" to jsonText("确定"), "timeout" to jsonNumber(3000))
+        BlockType.SET_TEXT_SELECTOR ->
+            mapOf("input" to jsonText(""), "className" to jsonText("android.widget.EditText"), "timeout" to jsonNumber(3000))
+        BlockType.CLICK_POINT -> mapOf("x" to jsonNumber(540), "y" to jsonNumber(1200), "longPressMs" to jsonNumber(0))
         BlockType.SWIPE -> mapOf(
             "x1" to jsonNumber(500),
             "y1" to jsonNumber(1500),
@@ -234,6 +239,10 @@ object BlockTreeOps {
         }
     }
 
+    private fun selectorSummary(block: Block): String = listOf("id", "desc", "text", "className")
+        .firstOrNull { block.stringParam(it).isNotBlank() }
+        ?.let { "$it ${block.stringParam(it)}" } ?: "(未设置选择器)"
+
     fun describe(block: Block): Triple<String, String, Boolean> {
         val meta = BlockMetadataCatalog.of(block.type)
         val detail = when (block.type) {
@@ -252,6 +261,8 @@ object BlockTreeOps {
                 "${block.stringParam("condition", "false")} · max ${block.stringParam("max", "10")} · ${block.stringParam("interval", "500")}ms"
             BlockType.TRY_CATCH -> "catch ${block.stringParam("error", "error")}"
             BlockType.OCR -> "engine ${block.stringParam("engine", "rapid")}"
+            BlockType.LONG_CLICK_SELECTOR, BlockType.WAIT_FOR_SELECTOR, BlockType.SET_TEXT_SELECTOR -> selectorSummary(block)
+            BlockType.CLICK_POINT -> "${block.stringParam("x", "0")},${block.stringParam("y", "0")}"
             BlockType.RAW_JS -> "手动编辑片段 · ${block.stringParam("code").lineSequence().count()} 行"
             else -> meta.subtitle
         }

@@ -14,6 +14,7 @@ import autojs6.mobile.studio.native.overlay.OverlayService
 import autojs6.mobile.studio.native.saf.SafWorkspace
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -25,6 +26,7 @@ import kotlinx.serialization.json.put
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Native Android capabilities exposed with MCP-style tool definitions so the
@@ -54,19 +56,29 @@ class NativeToolRegistry(
             "Dump the current window's accessibility node tree. Requires the user to enable Studio's accessibility service.",
             schema(
                 listOf(
-                    "maxDepth" to intProp("Tree depth, 1-20"),
-                    "maxNodes" to intProp("Maximum nodes, 1-200"),
+                    "maxDepth" to intProp("Tree depth, 1-20 (1-40 when tree=true)"),
+                    "maxNodes" to intProp("Maximum nodes, 1-200 (1-2000 when tree=true)"),
+                    "tree" to boolProp("true: structured dump with parentIndex/indexInParent for every node (inspector)"),
                 ),
             ),
         ) { args ->
             val service = accessibility()
-            val nodes = service.dumpNodes(
-                maxDepth = args.int("maxDepth", 12),
-                maxNodes = args.int("maxNodes", 80),
-            )
+            val nodes = if (args.bool("tree", false)) {
+                service.dumpTree(
+                    maxDepth = args.int("maxDepth", 20),
+                    maxNodes = args.int("maxNodes", 600),
+                )
+            } else {
+                service.dumpNodes(
+                    maxDepth = args.int("maxDepth", 12),
+                    maxNodes = args.int("maxNodes", 80),
+                )
+            }
             buildJsonObject {
+                val truncated = service.lastQueryTimedOut()
                 put("package", service.currentPackage() ?: "")
                 put("nodes", nodesToJson(nodes))
+                put("truncated", truncated)
             }
         },
 
@@ -108,6 +120,11 @@ class NativeToolRegistry(
         ) { args ->
             val x = args.intOrNull("x")
             val y = args.intOrNull("y")
+            if ((x == null) != (y == null)) throw IllegalArgumentException("x 与 y 必须同时提供。")
+            if (x != null && y != null && (x < 0 || y < 0)) throw IllegalArgumentException("坐标不能为负数：($x, $y)。")
+            if (x == null && args.string("text") == null && args.string("desc") == null && args.string("viewId") == null) {
+                throw IllegalArgumentException("请提供 text、desc、viewId 之一，或同时提供 x、y。")
+            }
             val ok = if (x != null && y != null) {
                 accessibility().tap(x.toFloat(), y.toFloat())
             } else {
@@ -131,7 +148,9 @@ class NativeToolRegistry(
                 required = listOf("text"),
             ),
         ) { args ->
-            val text = args.string("text") ?: throw IllegalArgumentException("缺少 text。")
+            // Empty string is allowed (clears the field); do not trim user text.
+            val text = (args["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                ?: throw IllegalArgumentException("缺少 text。")
             val ok = accessibility().setTextByQuery(args.string("target"), text)
             buildJsonObject { put("ok", ok) }
         },
@@ -162,8 +181,9 @@ class NativeToolRegistry(
             "Capture the current screen with MediaProjection and save a PNG to app cache. Returns the file path and dimensions.",
             schema(listOf("scale" to numberProp("Optional scale 0.1-1.0"))),
         ) { args ->
-            val bitmap = capture() ?: throw IllegalStateException("屏幕捕获未授权或截图超时。")
-            val scale = args.double("scale", 1.0).coerceIn(0.1, 1.0)
+            val scale = args.double("scale", 1.0)
+            if (scale.isNaN() || scale < 0.1 || scale > 1.0) throw IllegalArgumentException("scale 需在 0.1–1.0 之间，实际为 $scale。")
+            val bitmap = capture() ?: throw IllegalStateException(CAPTURE_UNAVAILABLE)
             val scaled = if (scale < 0.999) {
                 Bitmap.createScaledBitmap(
                     bitmap,
@@ -192,7 +212,8 @@ class NativeToolRegistry(
         ) { args ->
             val x = args.int("x", -1)
             val y = args.int("y", -1)
-            val bitmap = capture() ?: throw IllegalStateException("屏幕捕获未授权或截图超时。")
+            if (x < 0 || y < 0) throw IllegalArgumentException("坐标不能为负数：($x, $y)。")
+            val bitmap = capture() ?: throw IllegalStateException(CAPTURE_UNAVAILABLE)
             try {
                 if (x !in 0 until bitmap.width || y !in 0 until bitmap.height) {
                     throw IllegalArgumentException("坐标超出截图范围 ${bitmap.width}×${bitmap.height}。")
@@ -222,12 +243,21 @@ class NativeToolRegistry(
                 required = listOf("x", "y", "width", "height"),
             ),
         ) { args ->
-            val bitmap = capture() ?: throw IllegalStateException("屏幕捕获未授权或截图超时。")
+            val reqX = args.int("x", -1)
+            val reqY = args.int("y", -1)
+            val reqW = args.int("width", 0)
+            val reqH = args.int("height", 0)
+            if (reqX < 0 || reqY < 0) throw IllegalArgumentException("x、y 不能为负数：($reqX, $reqY)。")
+            if (reqW <= 0 || reqH <= 0) throw IllegalArgumentException("width、height 必须为正整数：${reqW}×${reqH}。")
+            val bitmap = capture() ?: throw IllegalStateException(CAPTURE_UNAVAILABLE)
             try {
-                val x = args.int("x", 0).coerceIn(0, bitmap.width - 1)
-                val y = args.int("y", 0).coerceIn(0, bitmap.height - 1)
-                val width = args.int("width", 1).coerceIn(1, bitmap.width - x)
-                val height = args.int("height", 1).coerceIn(1, bitmap.height - y)
+                if (reqX >= bitmap.width || reqY >= bitmap.height) {
+                    throw IllegalArgumentException("起点 ($reqX, $reqY) 超出截图范围 ${bitmap.width}×${bitmap.height}。")
+                }
+                val x = reqX
+                val y = reqY
+                val width = reqW.coerceAtMost(bitmap.width - x)
+                val height = reqH.coerceAtMost(bitmap.height - y)
                 val cropped = Bitmap.createBitmap(bitmap, x, y, width, height)
                 val file = savePng(cropped)
                 buildJsonObject {
@@ -299,8 +329,62 @@ class NativeToolRegistry(
 
     suspend fun execute(name: String, args: JsonObject): JsonElement {
         val definition = definitions.firstOrNull { it.name == name }
-            ?: throw IllegalArgumentException("本机工具不存在：$name")
-        return definition.handler(args)
+            ?: throw IllegalArgumentException(
+                "本机工具不存在：$name。可用工具：${definitions.joinToString { it.name }}",
+            )
+        validate(definition, args)
+        return try {
+            definition.handler(args)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IllegalArgumentException) {
+            throw IllegalArgumentException("$name 参数错误：${e.message}", e)
+        } catch (e: SecurityException) {
+            throw IllegalStateException("$name 被系统拒绝：${e.message ?: "权限不足"}", e)
+        } catch (e: OutOfMemoryError) {
+            throw IllegalStateException("$name 内存不足；请降低 scale 或缩小区域后重试。", e)
+        }
+    }
+
+    /** Validate args against the declared schema: unknown keys, required keys, primitive types. */
+    private fun validate(definition: Definition, args: JsonObject) {
+        val props = definition.schema["properties"] as? JsonObject ?: JsonObject(emptyMap())
+        val required = (definition.schema["required"] as? JsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            .orEmpty()
+        val unknown = args.keys - props.keys
+        if (unknown.isNotEmpty()) {
+            throw IllegalArgumentException(
+                "${definition.name} 不支持参数 ${unknown.joinToString()}；可用参数：${props.keys.joinToString().ifEmpty { "无" }}",
+            )
+        }
+        required.forEach { key ->
+            val value = args[key]
+            if (value == null || value is JsonNull) {
+                throw IllegalArgumentException("${definition.name} 缺少必填参数 $key。")
+            }
+        }
+        args.forEach { (key, value) ->
+            if (value is JsonNull) return@forEach
+            val type = ((props[key] as? JsonObject)?.get("type") as? JsonPrimitive)?.contentOrNull
+            val primitive = value as? JsonPrimitive
+            val content = primitive?.contentOrNull
+            val ok = when (type) {
+                "string" -> primitive?.isString == true
+                "integer" -> content?.toDoubleOrNull()?.let { it.isFinite() && it == Math.floor(it) && kotlin.math.abs(it) <= Int.MAX_VALUE } == true
+                "number" -> content?.toDoubleOrNull()?.isFinite() == true
+                "boolean" -> content == "true" || content == "false"
+                else -> true
+            }
+            if (!ok) {
+                val actual = when {
+                    primitive == null -> value::class.simpleName ?: "object"
+                    primitive.isString -> "字符串 \"${content.orEmpty().take(40)}\""
+                    else -> content.orEmpty()
+                }
+                throw IllegalArgumentException("${definition.name} 参数 $key 应为 $type，实际为 $actual。")
+            }
+        }
     }
 
     private suspend fun capture(): Bitmap? = CaptureBridge.capture()
@@ -350,6 +434,9 @@ class NativeToolRegistry(
                 put("editable", node.editable)
                 put("scrollable", node.scrollable)
                 put("depth", node.depth)
+                put("indexInParent", node.indexInParent)
+                put("parentIndex", node.parentIndex)
+                put("longClickable", node.longClickable)
             })
         }
     }
@@ -365,8 +452,12 @@ class NativeToolRegistry(
         (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
             ?.trim()?.takeIf { it.isNotEmpty() }
 
-    private fun JsonObject.intOrNull(key: String): Int? =
-        (this[key] as? JsonPrimitive)?.intOrNull
+    private fun JsonObject.intOrNull(key: String): Int? {
+        val primitive = this[key] as? JsonPrimitive ?: return null
+        primitive.intOrNull?.let { return it }
+        // Models sometimes send 100.0 or "100" for integers; validate() already checked it is whole.
+        return primitive.contentOrNull?.toDoubleOrNull()?.takeIf { it == Math.floor(it) }?.toInt()
+    }
 
     private fun JsonObject.int(key: String, fallback: Int): Int =
         intOrNull(key) ?: fallback
@@ -375,7 +466,11 @@ class NativeToolRegistry(
         (this[key] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull() ?: fallback
 
     private fun JsonObject.bool(key: String, fallback: Boolean): Boolean =
-        (this[key] as? JsonPrimitive)?.booleanOrNull ?: fallback
+        (this[key] as? JsonPrimitive)?.let { it.booleanOrNull ?: it.contentOrNull?.toBooleanStrictOrNull() } ?: fallback
+
+    private companion object {
+        const val CAPTURE_UNAVAILABLE = "屏幕捕获未授权或截图超时。请在设备页授权屏幕捕获后重试。"
+    }
 
     private fun stringProp(description: String = ""): JsonObject = buildJsonObject {
         put("type", "string")
@@ -411,3 +506,4 @@ class NativeToolRegistry(
         put("additionalProperties", false)
     }
 }
+

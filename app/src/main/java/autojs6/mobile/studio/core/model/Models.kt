@@ -73,6 +73,18 @@ enum class BlockType(val wireName: String) {
 
     @SerialName("rawJs")
     RAW_JS("rawJs"),
+
+    @SerialName("longClickSelector")
+    LONG_CLICK_SELECTOR("longClickSelector"),
+
+    @SerialName("setTextSelector")
+    SET_TEXT_SELECTOR("setTextSelector"),
+
+    @SerialName("waitForSelector")
+    WAIT_FOR_SELECTOR("waitForSelector"),
+
+    @SerialName("clickPoint")
+    CLICK_POINT("clickPoint"),
     ;
 
     companion object {

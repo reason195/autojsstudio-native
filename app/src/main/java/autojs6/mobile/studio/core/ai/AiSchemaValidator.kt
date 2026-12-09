@@ -34,6 +34,8 @@ object AiSchemaValidator {
     )
     private val functionCall = Regex("\\b[A-Za-z_$][A-Za-z0-9_$]*\\s*\\(")
 
+    private val SELECTOR_PARAMS = setOf("id", "desc", "text", "className", "depth", "indexInParent", "timeout")
+
     private val aiBlockTypes = BlockType.entries.filter { it != BlockType.RAW_JS }
         .associateBy { it.wireName }
 
@@ -44,7 +46,11 @@ object AiSchemaValidator {
         "back" to emptySet(),
         "home" to emptySet(),
         "intent" to setOf("url"),
-        "clickSelector" to setOf("id", "desc", "text", "timeout"),
+        "clickSelector" to SELECTOR_PARAMS,
+        "longClickSelector" to SELECTOR_PARAMS,
+        "setTextSelector" to SELECTOR_PARAMS + "input",
+        "waitForSelector" to SELECTOR_PARAMS,
+        "clickPoint" to setOf("x", "y", "longPressMs"),
         "swipe" to setOf("x1", "y1", "x2", "y2", "duration"),
         "ocr" to setOf("engine"),
         "findColor" to setOf("color", "x", "y", "width", "height"),

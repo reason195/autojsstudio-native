@@ -1,5 +1,7 @@
 package autojs6.mobile.studio.core.mcp
 
+import autojs6.mobile.studio.core.net.NetErrorKind
+import autojs6.mobile.studio.core.net.RetryableFailure
 import kotlinx.serialization.json.JsonObject
 import java.net.URI
 
@@ -25,7 +27,9 @@ class McpException(
     message: String,
     val status: Int? = null,
     val rpcCode: Int? = null,
-) : IllegalStateException(message)
+    override val kind: NetErrorKind = NetErrorKind.UNKNOWN,
+    override val retryAfterMs: Long? = null,
+) : IllegalStateException(message), RetryableFailure
 
 object McpEndpoint {
 

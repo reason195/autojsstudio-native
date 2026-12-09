@@ -1,23 +1,31 @@
 package autojs6.mobile.studio.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,13 +34,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import autojs6.mobile.studio.R
 import autojs6.mobile.studio.core.block.BlockMetadataCatalog
 import autojs6.mobile.studio.core.block.BlockPath
 import autojs6.mobile.studio.core.block.BlockPathStep
@@ -42,11 +47,32 @@ import autojs6.mobile.studio.core.model.Block
 import autojs6.mobile.studio.core.model.BlockType
 import autojs6.mobile.studio.ui.StudioUiState
 import autojs6.mobile.studio.ui.StudioViewModel
+import autojs6.mobile.studio.ui.components.CollapsibleSection
+import autojs6.mobile.studio.ui.components.MenuAction
+import autojs6.mobile.studio.ui.components.OverflowMenu
+import autojs6.mobile.studio.ui.components.PrimaryButton
+import autojs6.mobile.studio.ui.components.EmptyState
 import autojs6.mobile.studio.ui.components.GhostButton
+import autojs6.mobile.studio.ui.components.GlyphButton
 import autojs6.mobile.studio.ui.components.SectionHeader
 import autojs6.mobile.studio.ui.components.StudioCard
 import autojs6.mobile.studio.ui.components.Tag
+import autojs6.mobile.studio.ui.theme.Spacing
 import autojs6.mobile.studio.ui.theme.StudioColors
+import autojs6.mobile.studio.ui.theme.StudioMono
+import autojs6.mobile.studio.ui.theme.StudioRadius
+
+/** Depth-based rail colors so nested slots read as distinct levels. */
+private val railColors = listOf(StudioColors.Cyan, StudioColors.Violet, StudioColors.Orange, StudioColors.Lime)
+
+private fun blockAccent(block: Block): Color {
+    val name = BlockMetadataCatalog.of(block.type).category.name
+    return when (name) {
+        "CONTROL" -> StudioColors.Orange
+        "READONLY" -> StudioColors.Muted
+        else -> StudioColors.Lime
+    }
+}
 
 @Composable
 fun BlocksScreen(
@@ -61,86 +87,73 @@ fun BlocksScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = Spacing.screenH, vertical = Spacing.screenV),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         SectionHeader(
-            eyebrow = "02 / 积木",
-            title = "主流程",
-            right = "$total 个积木 · 即时重算",
+            eyebrow = stringResource(R.string.blocks_eyebrow),
+            title = stringResource(R.string.blocks_title),
+            right = stringResource(R.string.blocks_count, total),
         )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GhostButton("＋ 添加积木", { addTarget = BlockPath() }, color = StudioColors.Lime)
-            Tag("根路径", StudioColors.Cyan)
-            Tag("嵌套槽位可编辑", StudioColors.Muted)
-        }
+        PrimaryButton(stringResource(R.string.blocks_add), { addTarget = BlockPath() }, modifier = Modifier.fillMaxWidth())
 
         if (state.project.root.isEmpty()) {
             StudioCard {
-                Text("流程还是空的", color = StudioColors.Text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "添加“等待无障碍服务”作为第一块，或者回到生成页让 AI 改写。",
-                    color = StudioColors.Muted,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
+                EmptyState(
+                    title = stringResource(R.string.blocks_empty_title),
+                    message = stringResource(R.string.blocks_empty_message),
+                    glyph = "▤",
+                    actionText = stringResource(R.string.blocks_add),
+                    onAction = { addTarget = BlockPath() },
                 )
             }
         } else {
-            BlockList(
-                path = BlockPath(),
-                blocks = state.project.root,
-                depth = 0,
-                viewModel = viewModel,
-                onEdit = onEdit,
-                onAddSlot = { addTarget = it },
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                BlockList(
+                    path = BlockPath(),
+                    blocks = state.project.root,
+                    depth = 0,
+                    viewModel = viewModel,
+                    onEdit = onEdit,
+                    onAddSlot = { addTarget = it },
+                )
+            }
         }
 
         if (state.project.modules.isNotEmpty()) {
-            StudioCard {
-                Text("模块（本版只读展示）", color = StudioColors.Text, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Spacer(Modifier.height(8.dp))
+            CollapsibleSection(stringResource(R.string.blocks_modules_title), key = "blocks_modules") {
                 state.project.modules.forEach { module ->
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.xs),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
                             "${module.name}(${module.params.orEmpty().joinToString(", ")})",
                             color = StudioColors.Cyan,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
+                            style = StudioMono.code,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            "${module.blocks.size} 个积木",
+                            stringResource(R.string.blocks_module_count, module.blocks.size),
                             color = StudioColors.Muted,
-                            fontSize = 10.sp,
+                            style = MaterialTheme.typography.bodySmall,
                         )
                     }
                 }
             }
         }
 
-        Surface(
-            color = StudioColors.Panel2,
-            shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, StudioColors.Line),
-        ) {
-            Text(
-                "积木编辑只修改本地 Project；不会连接设备、不会运行脚本。代码预览由同一 Project 派生。",
-                color = StudioColors.Muted,
-                fontSize = 10.sp,
-                lineHeight = 15.sp,
-                modifier = Modifier.padding(12.dp),
-            )
+        CollapsibleSection(stringResource(R.string.section_about), key = "blocks_about") {
+            Text(stringResource(R.string.blocks_footer), color = StudioColors.Muted, style = MaterialTheme.typography.bodySmall)
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(Spacing.md))
     }
 
     addTarget?.let { target ->
-        AddBlockDialog(
+        AddBlockSheet(
             path = target,
             onDismiss = { addTarget = null },
             onSelect = { type ->
@@ -161,16 +174,9 @@ private fun BlockList(
     onAddSlot: (BlockPath) -> Unit,
 ) {
     blocks.forEachIndexed { index, block ->
-        BlockCard(
-            path = path,
-            block = block,
-            index = index,
-            lastIndex = blocks.lastIndex,
-            depth = depth,
-            viewModel = viewModel,
-            onEdit = onEdit,
-            onAddSlot = onAddSlot,
-        )
+        androidx.compose.runtime.key(block.id) {
+            BlockCard(path, block, index, blocks.lastIndex, depth, viewModel, onEdit, onAddSlot)
+        }
     }
 }
 
@@ -187,75 +193,69 @@ private fun BlockCard(
 ) {
     val meta = BlockMetadataCatalog.of(block.type)
     val (title, detail, editable) = BlockTreeOps.describe(block)
-    val color = when {
-        meta.category.name == "CONTROL" -> StudioColors.Orange
-        meta.category.name == "READONLY" -> StudioColors.Muted
-        index % 3 == 1 -> StudioColors.Cyan
-        else -> StudioColors.Lime
-    }
+    val accent = blockAccent(block)
 
-    Column(modifier = Modifier.padding(start = (depth * 12).dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Surface(
             color = StudioColors.Panel,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(StudioRadius.lg),
             border = BorderStroke(1.dp, StudioColors.Line),
         ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
-                        color = Color.Transparent,
-                        shape = RoundedCornerShape(7.dp),
-                        border = BorderStroke(1.dp, color.copy(alpha = 0.45f)),
-                    ) {
+            Row(Modifier.height(IntrinsicSize.Min)) {
+                // Type color stripe
+                Box(Modifier.width(4.dp).fillMaxHeight().background(accent.copy(alpha = 0.85f)))
+                Column(Modifier.fillMaxWidth().padding(start = Spacing.md, end = Spacing.xs, top = Spacing.md)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             (index + 1).toString().padStart(2, '0'),
-                            color = color,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            color = accent,
+                            style = StudioMono.label,
+                            modifier = Modifier
+                                .background(accent.copy(alpha = 0.10f), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
                         )
+                        Spacer(Modifier.width(Spacing.md))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                title,
+                                color = StudioColors.Text,
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                detail,
+                                color = StudioColors.Muted,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (!editable) {
+                            Spacer(Modifier.width(Spacing.sm))
+                            Tag(stringResource(R.string.blocks_readonly), StudioColors.Muted, modifier = Modifier.padding(end = Spacing.sm))
+                        }
                     }
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            title,
-                            color = StudioColors.Text,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
+                            block.type.wireName,
+                            color = StudioColors.Faint,
+                            style = StudioMono.label,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
-                        Text(
-                            detail,
-                            color = StudioColors.Muted,
-                            fontSize = 10.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+                        if (editable) {
+                            GlyphButton("✎", stringResource(R.string.action_edit), { onEdit(path, index, block) }, color = StudioColors.Lime)
+                        }
+                        OverflowMenu(
+                            listOf(
+                                MenuAction(stringResource(R.string.action_move_up), { viewModel.moveBlock(path, index, -1) }, enabled = index > 0),
+                                MenuAction(stringResource(R.string.action_move_down), { viewModel.moveBlock(path, index, 1) }, enabled = index < lastIndex),
+                                MenuAction(stringResource(R.string.action_duplicate), { viewModel.duplicateBlock(path, index) }),
+                                MenuAction(stringResource(R.string.action_delete), { viewModel.deleteBlock(path, index) }, destructive = true),
+                            ),
                         )
                     }
-                    Tag(
-                        if (editable) "可编" else "只读",
-                        if (editable) StudioColors.Lime else StudioColors.Muted,
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    TinyAction("↑", enabled = index > 0) { viewModel.moveBlock(path, index, -1) }
-                    TinyAction("↓", enabled = index < lastIndex) { viewModel.moveBlock(path, index, 1) }
-                    TinyAction("⧉", enabled = true) { viewModel.duplicateBlock(path, index) }
-                    if (editable) {
-                        TinyAction("✎", enabled = true) { onEdit(path, index, block) }
-                    }
-                    TinyAction("✕", enabled = true, color = StudioColors.Red) {
-                        viewModel.deleteBlock(path, index)
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        block.type.wireName,
-                        color = StudioColors.Muted,
-                        fontSize = 9.sp,
-                        fontFamily = FontFamily.Monospace,
-                    )
                 }
             }
         }
@@ -267,120 +267,118 @@ private fun BlockCard(
                 BlockSlot.ELSE -> block.elseBlocks.orEmpty()
                 BlockSlot.CATCH -> block.catchBlocks.orEmpty()
             }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = ((depth + 1) * 12).dp, top = 6.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "↳ ${slot.wireName}",
-                    color = StudioColors.Cyan,
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    "＋ 添加",
-                    color = StudioColors.Lime,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .clickable { onAddSlot(slotPath) }
-                        .padding(4.dp),
-                )
-                Spacer(Modifier.weight(1f))
-                Text("${children.size} 项", color = StudioColors.Muted, fontSize = 9.sp)
-            }
-            if (children.isEmpty()) {
+            val rail = railColors[depth % railColors.size]
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(start = Spacing.md)) {
+                // Nesting rail
                 Box(
-                    modifier = Modifier
-                        .padding(start = ((depth + 2) * 12).dp)
-                        .fillMaxWidth()
-                        .height(1.dp),
+                    Modifier
+                        .width(2.dp)
+                        .fillMaxHeight()
+                        .background(rail.copy(alpha = 0.45f), RoundedCornerShape(1.dp)),
                 )
-            } else {
-                BlockList(
-                    path = slotPath,
-                    blocks = children,
-                    depth = depth + 1,
-                    viewModel = viewModel,
-                    onEdit = onEdit,
-                    onAddSlot = onAddSlot,
-                )
+                Column(
+                    Modifier.weight(1f).padding(start = Spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("↳ ${slot.wireName}", color = rail, style = StudioMono.label)
+                        Spacer(Modifier.width(Spacing.sm))
+                        Text(
+                            stringResource(R.string.blocks_slot_items, children.size),
+                            color = StudioColors.Faint,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            stringResource(R.string.action_add),
+                            color = StudioColors.Lime,
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier
+                                .heightIn(min = Spacing.touch)
+                                .clickable { onAddSlot(slotPath) }
+                                .padding(horizontal = Spacing.md, vertical = 14.dp),
+                        )
+                    }
+                    if (children.isEmpty()) {
+                        Surface(
+                            onClick = { onAddSlot(slotPath) },
+                            color = Color.Transparent,
+                            shape = RoundedCornerShape(StudioRadius.md),
+                            border = BorderStroke(1.dp, StudioColors.Line),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = Spacing.touch),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    stringResource(R.string.blocks_slot_empty),
+                                    color = StudioColors.Faint,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    } else {
+                        BlockList(slotPath, children, depth + 1, viewModel, onEdit, onAddSlot)
+                    }
+                }
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TinyAction(
-    label: String,
-    enabled: Boolean,
-    color: Color = StudioColors.Muted,
-    onClick: () -> Unit,
-) {
-    Text(
-        text = label,
-        color = if (enabled) color else StudioColors.Line,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-    )
-}
-
-@Composable
-private fun AddBlockDialog(
+private fun AddBlockSheet(
     path: BlockPath,
     onDismiss: () -> Unit,
     onSelect: (BlockType) -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = true)) {
-        Surface(
-            color = StudioColors.Panel,
-            shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(1.dp, StudioColors.Line),
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("添加到 ${path.label()}", color = StudioColors.Text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text(
-                    "仅列出可编辑类型；视觉/插件积木保持只读，避免静默丢参数。",
-                    color = StudioColors.Muted,
-                    fontSize = 10.sp,
-                )
-                Spacer(Modifier.height(10.dp))
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    BlockMetadataCatalog.editableTypes.forEach { type ->
-                        val meta = BlockMetadataCatalog.of(type)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = StudioColors.Panel,
+    ) {
+        Column(Modifier.padding(horizontal = Spacing.lg).navigationBarsPadding()) {
+            Text(
+                stringResource(R.string.blocks_add_to, path.label()),
+                color = StudioColors.Text,
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                stringResource(R.string.blocks_add_hint),
+                color = StudioColors.Muted,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Spacer(Modifier.height(Spacing.md))
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 480.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                BlockMetadataCatalog.editableTypes.forEach { type ->
+                    val meta = BlockMetadataCatalog.of(type)
+                    Surface(
+                        onClick = { onSelect(type) },
+                        color = StudioColors.Panel2,
+                        shape = RoundedCornerShape(StudioRadius.md),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onSelect(type) }
-                                .padding(vertical = 9.dp),
+                            Modifier.padding(horizontal = Spacing.md, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(meta.title, color = StudioColors.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                Text(meta.subtitle, color = StudioColors.Muted, fontSize = 10.sp)
+                            Column(Modifier.weight(1f)) {
+                                Text(meta.title, color = StudioColors.Text, style = MaterialTheme.typography.titleSmall)
+                                Text(meta.subtitle, color = StudioColors.Muted, style = MaterialTheme.typography.bodySmall)
                             }
-                            Text(
-                                type.wireName,
-                                color = StudioColors.Cyan,
-                                fontSize = 9.sp,
-                                fontFamily = FontFamily.Monospace,
-                            )
+                            Text(type.wireName, color = StudioColors.Cyan, style = StudioMono.label)
                         }
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                GhostButton("取消", onDismiss, modifier = Modifier.fillMaxWidth())
             }
+            Spacer(Modifier.height(Spacing.md))
+            GhostButton(stringResource(R.string.action_cancel), onDismiss, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(Spacing.lg))
         }
     }
 }

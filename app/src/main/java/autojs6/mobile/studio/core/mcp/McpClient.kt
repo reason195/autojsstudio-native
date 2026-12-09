@@ -1,8 +1,6 @@
 package autojs6.mobile.studio.core.mcp
 
 import android.util.Base64
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -20,6 +18,11 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import autojs6.mobile.studio.core.net.NetCalls
+import autojs6.mobile.studio.core.net.NetErrorKind
+import autojs6.mobile.studio.core.net.NetErrors
+import autojs6.mobile.studio.core.net.RetryPolicy
+import autojs6.mobile.studio.core.net.withRetry
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -49,22 +52,23 @@ class McpClient(
         val valueType: String,
     )
 
-    suspend fun listTools(): McpToolsResult = withContext(Dispatchers.IO) {
+    suspend fun listTools(): McpToolsResult = withRetry(RetryPolicy.IDEMPOTENT) { NetCalls.cancellableIo {
         val modernFailure = runCatching { listToolsModern() }
         if (modernFailure.isSuccess) {
-            return@withContext modernFailure.getOrThrow()
+            return@cancellableIo modernFailure.getOrThrow()
         }
         val modernError = modernFailure.exceptionOrNull()
         val legacy = runCatching { listToolsLegacy() }
         if (legacy.isSuccess) {
             val notice = "现代 MCP 协议不可用（${modernError?.message ?: "未知错误"}），已回落到旧版 initialize/session 流程。"
-            return@withContext legacy.getOrThrow().copy(fallbackNotice = notice)
+            return@cancellableIo legacy.getOrThrow().copy(fallbackNotice = notice)
         }
         val legacyError = legacy.exceptionOrNull()
         throw McpException(
             "MCP 连接失败。现代协议：${modernError?.message ?: "未知错误"}；旧版协议：${legacyError?.message ?: "未知错误"}",
+            kind = (legacyError as? McpException)?.kind ?: NetErrorKind.UNKNOWN,
         )
-    }
+    } }
 
     private fun listToolsModern(): McpToolsResult {
         val id = requestId.getAndIncrement()
@@ -115,7 +119,7 @@ class McpClient(
         args: JsonObject,
         mode: ProtocolMode,
         protocolVersion: String = CURRENT_MCP_PROTOCOL,
-    ): JsonElement = withContext(Dispatchers.IO) {
+    ): JsonElement = withRetry(RetryPolicy.CONNECT_ONLY) { NetCalls.cancellableIo {
         val id = requestId.getAndIncrement()
         val body = buildJsonObject {
             put("jsonrpc", "2.0")
@@ -142,7 +146,7 @@ class McpClient(
         }
         val response = post(body.toString(), headers, id)
         readResult(response, id)
-    }
+    } }
 
     fun close() {
         runCatching { http.dispatcher.executorService.shutdown() }
@@ -207,10 +211,15 @@ class McpClient(
         headers.forEach { (key, value) -> builder.header(key, value) }
 
         try {
-            http.newCall(builder.build()).execute().use { response ->
+            NetCalls.track(http.newCall(builder.build())).execute().use { response ->
                 val text = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    throw McpException(statusMessage(response.code, text), status = response.code)
+                    throw McpException(
+                        statusMessage(response.code, text),
+                        status = response.code,
+                        kind = NetErrors.fromStatus(response.code),
+                        retryAfterMs = NetErrors.parseRetryAfterMillis(response.header("Retry-After")),
+                    )
                 }
                 val responseHeaders = mutableMapOf<String, String>()
                 response.header("mcp-session-id")?.let { responseHeaders["mcp-session-id"] = it }
@@ -220,10 +229,14 @@ class McpClient(
                 val parsed = parseResponse(text, response.header("Content-Type").orEmpty(), id)
                 return parsed to responseHeaders
             }
-        } catch (error: java.net.SocketTimeoutException) {
-            throw McpException("MCP 请求超时，请检查 Bridge 是否在线且与手机网络互通。")
         } catch (error: IOException) {
-            throw McpException("无法连接 MCP Bridge：${error.message ?: "网络错误"}")
+            val kind = NetErrors.fromIo(error)
+            val message = if (kind == NetErrorKind.TIMEOUT) {
+                "MCP 请求超时，请检查 Bridge 是否在线且与手机网络互通。"
+            } else {
+                "无法连接 MCP Bridge：${error.message ?: "网络错误"}"
+            }
+            throw McpException(message, kind = kind)
         }
     }
 

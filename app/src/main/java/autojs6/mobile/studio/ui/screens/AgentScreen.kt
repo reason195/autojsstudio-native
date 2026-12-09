@@ -12,29 +12,39 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import autojs6.mobile.studio.R
 import autojs6.mobile.studio.core.ai.AgentToolStatus
 import autojs6.mobile.studio.ui.StudioUiState
 import autojs6.mobile.studio.ui.StudioViewModel
-import autojs6.mobile.studio.ui.components.EmptyHint
+import autojs6.mobile.studio.ui.components.Callout
+import autojs6.mobile.studio.ui.components.CollapsibleSection
+import autojs6.mobile.studio.ui.components.MenuAction
+import autojs6.mobile.studio.ui.components.OverflowMenu
+import autojs6.mobile.studio.ui.components.CardTitle
+import autojs6.mobile.studio.ui.components.EmptyState
 import autojs6.mobile.studio.ui.components.GhostButton
 import autojs6.mobile.studio.ui.components.PrimaryButton
+import autojs6.mobile.studio.ui.components.Reveal
 import autojs6.mobile.studio.ui.components.SectionHeader
 import autojs6.mobile.studio.ui.components.StudioCard
 import autojs6.mobile.studio.ui.components.StudioTextField
 import autojs6.mobile.studio.ui.components.Tag
+import autojs6.mobile.studio.ui.theme.Spacing
 import autojs6.mobile.studio.ui.theme.StudioColors
+import autojs6.mobile.studio.ui.theme.StudioMono
+import autojs6.mobile.studio.ui.theme.StudioRadius
 
 @Composable
 fun AgentScreen(state: StudioUiState, viewModel: StudioViewModel) {
@@ -42,137 +52,125 @@ fun AgentScreen(state: StudioUiState, viewModel: StudioViewModel) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = Spacing.screenH, vertical = Spacing.screenV),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         SectionHeader(
-            eyebrow = "04 / AI 设备助手",
-            title = "让模型直接操作手机",
-            right = "原生 + 远程工具",
+            eyebrow = stringResource(R.string.agent_eyebrow),
+            title = stringResource(R.string.agent_title),
+            right = stringResource(R.string.agent_right),
         )
 
-        if (state.agent.autoExecute) {
-            Surface(
-                color = StudioColors.Red.copy(alpha = 0.08f),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, StudioColors.Red.copy(alpha = 0.35f)),
-            ) {
-                Text(
-                    "高风险：开启后 AI 可连续调用点击、输入、滑动、截图、文件写入与远程 script_* 工具，不会逐次弹窗确认。请只在你授权的测试设备上使用，并随时可按“停止”。",
-                    color = StudioColors.Red,
-                    fontSize = 11.sp,
-                    lineHeight = 17.sp,
-                    modifier = Modifier.padding(12.dp),
-                )
-            }
+        Reveal(state.agent.autoExecute) {
+            Callout(stringResource(R.string.agent_risk), StudioColors.Red)
         }
 
         StudioCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column {
-                    Text("自动执行工具", color = StudioColors.Text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text(
-                        "关闭时只进行纯文本对话，不向模型提供任何工具。",
-                        color = StudioColors.Muted,
-                        fontSize = 10.sp,
+            CardTitle(
+                title = stringResource(R.string.agent_auto_title),
+                caption = stringResource(R.string.agent_auto_caption),
+                trailing = {
+                    Switch(
+                        checked = state.agent.autoExecute,
+                        onCheckedChange = viewModel::setAutoExecute,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = StudioColors.Bg,
+                            checkedTrackColor = StudioColors.Lime,
+                            uncheckedThumbColor = StudioColors.Muted,
+                            uncheckedTrackColor = StudioColors.Line,
+                        ),
                     )
-                }
-                Switch(
-                    checked = state.agent.autoExecute,
-                    onCheckedChange = viewModel::setAutoExecute,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = StudioColors.Bg,
-                        checkedTrackColor = StudioColors.Lime,
-                        uncheckedThumbColor = StudioColors.Muted,
-                        uncheckedTrackColor = StudioColors.Line,
-                    ),
-                )
-            }
-            Spacer(Modifier.height(10.dp))
+                },
+            )
+            Spacer(Modifier.height(Spacing.md))
             StudioTextField(
                 value = state.agent.prompt,
                 onValueChange = viewModel::setAgentPrompt,
-                placeholder = "例如：查看当前屏幕，找到“签到”并点击，然后告诉我结果。",
+                placeholder = stringResource(R.string.agent_placeholder),
                 singleLine = false,
                 minLines = 3,
             )
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(Modifier.height(Spacing.md))
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
                 PrimaryButton(
-                    text = if (state.agent.running) "执行中…" else "开始执行",
+                    text = stringResource(if (state.agent.running) R.string.agent_running else R.string.agent_start),
                     onClick = viewModel::startAgent,
                     enabled = !state.agent.running && state.agent.prompt.isNotBlank(),
+                    loading = state.agent.running,
                     modifier = Modifier.weight(1f),
                 )
                 if (state.agent.running) {
-                    GhostButton("停止", viewModel::stopAgent, color = StudioColors.Red)
+                    GhostButton(stringResource(R.string.agent_stop), viewModel::stopAgent, color = StudioColors.Red)
                 }
-                GhostButton("清空", viewModel::clearAgentLog)
+                OverflowMenu(listOf(MenuAction(stringResource(R.string.agent_clear), viewModel::clearAgentLog, destructive = true)))
             }
             if (state.aiIndex.profiles.isEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "尚未配置 AI 服务；请先在顶部“AI”设置中添加模型。",
-                    color = StudioColors.Orange,
-                    fontSize = 10.sp,
-                )
+                Spacer(Modifier.height(Spacing.sm))
+                Text(stringResource(R.string.agent_no_ai), color = StudioColors.Orange, style = MaterialTheme.typography.bodySmall)
             }
             if (state.mcp.connected) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(Spacing.sm))
                 Text(
-                    "已合并 ${state.mcp.tools.size} 个远程 MCP 工具与 ${state.native.accessibility.let { if (it) "已启用" else "未启用" }}的无障碍原生工具。",
+                    stringResource(
+                        R.string.agent_merged,
+                        state.mcp.tools.size,
+                        stringResource(if (state.native.accessibility) R.string.state_enabled else R.string.state_disabled),
+                    ),
                     color = StudioColors.Muted,
-                    fontSize = 10.sp,
+                    style = MaterialTheme.typography.bodySmall,
                 )
             }
         }
 
         if (state.agent.messages.isEmpty() && state.agent.logs.isEmpty()) {
-            StudioCard { EmptyHint("尚无对话。模型执行前会先读取设备信息/控件树，再决定动作；所有工具调用都会记录在这里。") }
+            StudioCard {
+                EmptyState(
+                    title = stringResource(R.string.agent_empty_title),
+                    message = stringResource(R.string.agent_empty_message),
+                    glyph = "✦",
+                )
+            }
         }
 
         state.agent.messages.forEach { message ->
-            val color = when (message.role) {
-                "user" -> StudioColors.Cyan
-                "assistant" -> StudioColors.Lime
-                else -> StudioColors.Orange
-            }
-            Surface(
-                color = color.copy(alpha = 0.06f),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, color.copy(alpha = 0.25f)),
-            ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-                    Text(
-                        message.role.uppercase(),
-                        color = color,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        message.content,
-                        color = StudioColors.Text,
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
-                    )
+            key(message.id) {
+                val isUser = message.role == "user"
+                val color = when (message.role) {
+                    "user" -> StudioColors.Cyan
+                    "assistant" -> StudioColors.Lime
+                    else -> StudioColors.Orange
+                }
+                Row(Modifier.fillMaxWidth()) {
+                    if (isUser) Spacer(Modifier.weight(0.12f))
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        color = color.copy(alpha = 0.07f),
+                        shape = RoundedCornerShape(
+                            topStart = StudioRadius.lg,
+                            topEnd = StudioRadius.lg,
+                            bottomStart = if (isUser) StudioRadius.lg else 4.dp,
+                            bottomEnd = if (isUser) 4.dp else StudioRadius.lg,
+                        ),
+                        border = BorderStroke(1.dp, color.copy(alpha = 0.22f)),
+                    ) {
+                        Column(Modifier.padding(Spacing.md)) {
+                            Text(message.role.uppercase(), color = color, style = MaterialTheme.typography.labelSmall)
+                            Spacer(Modifier.height(Spacing.xs))
+                            Text(message.content, color = StudioColors.Text, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    if (!isUser) Spacer(Modifier.weight(0.12f))
                 }
             }
         }
 
         if (state.agent.logs.isNotEmpty()) {
-            Text(
-                "工具调用日志",
-                color = StudioColors.Text,
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.sp,
-                modifier = Modifier.padding(top = 4.dp),
-            )
+            CollapsibleSection(
+                stringResource(R.string.agent_logs_title),
+                caption = "${state.agent.logs.size}",
+                key = "agent_logs",
+            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             state.agent.logs.forEach { log ->
                 val color = when (log.status) {
                     AgentToolStatus.RUNNING -> StudioColors.Cyan
@@ -181,32 +179,19 @@ fun AgentScreen(state: StudioUiState, viewModel: StudioViewModel) {
                 }
                 Surface(
                     color = StudioColors.Panel,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(StudioRadius.md),
                     border = BorderStroke(1.dp, color.copy(alpha = 0.3f)),
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                log.name,
-                                color = StudioColors.Text,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.weight(1f),
-                            )
+                    Column(Modifier.fillMaxWidth().padding(Spacing.md)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(log.name, color = StudioColors.Text, style = StudioMono.code, modifier = Modifier.weight(1f))
                             Tag(log.status.name, color)
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "参数 " + log.argumentsText.take(900),
+                            stringResource(R.string.agent_args, log.argumentsText.take(900)),
                             color = StudioColors.Muted,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 9.sp,
-                            lineHeight = 14.sp,
+                            style = StudioMono.label,
                         )
                         val detail = log.resultText ?: log.error
                         if (!detail.isNullOrBlank()) {
@@ -214,16 +199,17 @@ fun AgentScreen(state: StudioUiState, viewModel: StudioViewModel) {
                             Text(
                                 detail.take(1400),
                                 color = if (log.status == AgentToolStatus.ERROR) StudioColors.Red else StudioColors.Cyan,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 9.sp,
-                                lineHeight = 14.sp,
+                                style = StudioMono.label,
+                                fontSize = 10.sp,
                             )
                         }
                     }
                 }
             }
+            }
+            }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(Spacing.md))
     }
 }

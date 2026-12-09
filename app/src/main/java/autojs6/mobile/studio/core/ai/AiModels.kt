@@ -1,5 +1,7 @@
 package autojs6.mobile.studio.core.ai
 
+import autojs6.mobile.studio.core.net.NetErrorKind
+import autojs6.mobile.studio.core.net.RetryableFailure
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
@@ -76,4 +78,9 @@ class AiServiceNotConfiguredException :
 
 class AiValidationException(message: String) : IllegalArgumentException(message)
 
-class AiRequestException(message: String) : IllegalStateException(message)
+class AiRequestException(
+    message: String,
+    override val kind: NetErrorKind = NetErrorKind.UNKNOWN,
+    val status: Int? = null,
+    override val retryAfterMs: Long? = null,
+) : IllegalStateException(message), RetryableFailure

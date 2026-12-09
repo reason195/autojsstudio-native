@@ -32,6 +32,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import autojs6.mobile.studio.R
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import autojs6.mobile.studio.core.block.BlockPath
 import autojs6.mobile.studio.core.mcp.McpTool
@@ -45,6 +49,7 @@ import autojs6.mobile.studio.ui.dialogs.ToolInvokeDialog
 import autojs6.mobile.studio.ui.screens.AgentScreen
 import autojs6.mobile.studio.ui.screens.BlocksScreen
 import autojs6.mobile.studio.ui.screens.DeviceScreen
+import autojs6.mobile.studio.ui.screens.InspectorScreen
 import autojs6.mobile.studio.ui.screens.DiagnosticsScreen
 import autojs6.mobile.studio.ui.screens.WriteScreen
 import autojs6.mobile.studio.ui.theme.StudioColors
@@ -57,6 +62,7 @@ private val panels = listOf(
     Triple(StudioPanel.DIAGNOSE, "⌕", "诊断"),
     Triple(StudioPanel.AGENT, "✦", "AI"),
     Triple(StudioPanel.DEVICE, "◉", "设备"),
+    Triple(StudioPanel.INSPECTOR, "⌖", "检查器"),
 )
 
 @Composable
@@ -68,6 +74,9 @@ fun StudioRoot(
     onOpenOverlayPermission: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val inspectorState by viewModel.inspector.state.collectAsStateWithLifecycle()
+    // 自适应：宽度 >= 600dp（平板/横屏/折叠屏展开）使用侧边导航栏，否则底部导航栏
+    val wide = LocalConfiguration.current.screenWidthDp >= 600
     var showProjects by remember { mutableStateOf(false) }
     var showAiSettings by remember { mutableStateOf(false) }
     var showExport by remember { mutableStateOf(false) }
@@ -91,7 +100,9 @@ fun StudioRoot(
             Banner(message, StudioColors.Cyan) { viewModel.clearNotice() }
         }
 
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        if (wide) SideRail(selected = state.panel, onSelect = viewModel::setPanel)
+        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
             when (state.panel) {
                 StudioPanel.WRITE -> WriteScreen(
                     state = state,
@@ -118,10 +129,21 @@ fun StudioRoot(
                     onOpenOverlayPermission = onOpenOverlayPermission,
                     onToolClick = { toolDialog = it },
                 )
+
+                StudioPanel.INSPECTOR -> InspectorScreen(
+                    inspectorState,
+                    viewModel::inspectorRefresh,
+                    viewModel::inspectorSelect,
+                    viewModel::inspectorQuery,
+                    viewModel::inspectorAppendBlocks,
+                    state.mcp.connected,
+                )
             }
         }
 
-        BottomBar(
+        }
+
+        if (!wide) BottomBar(
             selected = state.panel,
             onSelect = viewModel::setPanel,
         )
@@ -265,7 +287,8 @@ private fun BottomBar(selected: StudioPanel, onSelect: (StudioPanel) -> Unit) {
                 .navigationBarsPadding()
                 .height(60.dp),
         ) {
-            panels.forEach { (panel, glyph, label) ->
+            panels.forEach { (panel, glyph, rawLabel) ->
+                val label = if (panel == StudioPanel.INSPECTOR) stringResource(R.string.inspector_tab) else rawLabel
                 val active = panel == selected
                 Column(
                     modifier = Modifier
@@ -296,6 +319,41 @@ private fun BottomBar(selected: StudioPanel, onSelect: (StudioPanel) -> Unit) {
                                 if (active) StudioColors.Lime else Color.Transparent,
                                 RoundedCornerShape(2.dp),
                             ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SideRail(selected: StudioPanel, onSelect: (StudioPanel) -> Unit) {
+    Surface(color = StudioColors.Panel, border = BorderStroke(1.dp, StudioColors.Line)) {
+        Column(
+            modifier = Modifier
+                .fillMaxHeight()
+                .navigationBarsPadding()
+                .width(76.dp)
+                .padding(vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            panels.forEach { (panel, glyph, rawLabel) ->
+                val label = if (panel == StudioPanel.INSPECTOR) stringResource(R.string.inspector_tab) else rawLabel
+                val active = panel == selected
+                val color = if (active) StudioColors.Lime else StudioColors.Muted
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSelect(panel) }
+                        .padding(vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(glyph, color = color, fontSize = 18.sp, fontFamily = FontFamily.SansSerif)
+                    Text(
+                        label,
+                        color = color,
+                        fontSize = 9.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                     )
                 }
             }

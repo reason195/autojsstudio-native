@@ -24,6 +24,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import autojs6.mobile.studio.native.capture.ScreenCaptureService
 import autojs6.mobile.studio.ui.StudioRoot
 import autojs6.mobile.studio.ui.StudioViewModel
+import autojs6.mobile.studio.ui.state.StudioEffect
 import autojs6.mobile.studio.ui.theme.StudioTheme
 
 class MainActivity : ComponentActivity() {
@@ -68,6 +69,34 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val requestCapture = {
+                val manager = context.getSystemService(MediaProjectionManager::class.java)
+                captureLauncher.launch(manager.createScreenCaptureIntent())
+            }
+            val openSettings: (Intent, String) -> Unit = { intent, label ->
+                runCatching { context.startActivity(intent) }
+                    .onFailure { viewModel.reportError(IllegalStateException("无法打开$label：${it.message}")) }
+            }
+            val openAccessibility = { openSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS), "无障碍设置") }
+            val openOverlay = {
+                openSettings(
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")),
+                    "悬浮窗权限设置",
+                )
+            }
+
+            // 单向数据流：ViewModel 发出一次性副作用，Activity 负责启动系统界面
+            LaunchedEffect(viewModel) {
+                viewModel.effects.collect { effect ->
+                    when (effect) {
+                        StudioEffect.RequestScreenCapture -> requestCapture()
+                        StudioEffect.PickSafFolder -> safLauncher.launch(null)
+                        StudioEffect.OpenAccessibilitySettings -> openAccessibility()
+                        StudioEffect.OpenOverlaySettings -> openOverlay()
+                    }
+                }
+            }
+
             val lifecycleOwner = LocalLifecycleOwner.current
             DisposableEffect(lifecycleOwner) {
                 val observer = LifecycleEventObserver { _, event ->
@@ -82,32 +111,10 @@ class MainActivity : ComponentActivity() {
             StudioTheme {
                 StudioRoot(
                     viewModel = viewModel,
-                    onRequestCapture = {
-                        val manager = context.getSystemService(MediaProjectionManager::class.java)
-                        captureLauncher.launch(manager.createScreenCaptureIntent())
-                    },
-                    onPickSaf = {
-                        safLauncher.launch(null)
-                    },
-                    onOpenAccessibility = {
-                        runCatching {
-                            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                        }.onFailure {
-                            viewModel.reportError(IllegalStateException("无法打开无障碍设置：${it.message}"))
-                        }
-                    },
-                    onOpenOverlayPermission = {
-                        runCatching {
-                            context.startActivity(
-                                Intent(
-                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                    Uri.parse("package:${context.packageName}"),
-                                ),
-                            )
-                        }.onFailure {
-                            viewModel.reportError(IllegalStateException("无法打开悬浮窗权限设置：${it.message}"))
-                        }
-                    },
+                    onRequestCapture = requestCapture,
+                    onPickSaf = { safLauncher.launch(null) },
+                    onOpenAccessibility = openAccessibility,
+                    onOpenOverlayPermission = openOverlay,
                 )
             }
         }

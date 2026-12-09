@@ -64,7 +64,32 @@ object BlockMetadataCatalog {
                 BlockParamField("text", "控件文本 (text)", FieldKind.TEXT, "签到"),
                 BlockParamField("id", "控件 ID (可选，优先)", FieldKind.TEXT, "com.app:id/btn"),
                 BlockParamField("desc", "无障碍描述 (desc，可选)", FieldKind.TEXT, "关闭"),
+                BlockParamField("className", "类名 (className，可选)", FieldKind.TEXT, "android.widget.Button"),
+                BlockParamField("depth", "深度 (depth，可选)", FieldKind.NUMBER, ""),
+                BlockParamField("indexInParent", "父内序号 (可选)", FieldKind.NUMBER, ""),
                 BlockParamField("timeout", "查找超时 (ms)", FieldKind.NUMBER, "3000"),
+            ),
+        ),
+        BlockMetadata(
+            BlockType.LONG_CLICK_SELECTOR, "定位并长按控件", "无障碍 longClick",
+            BlockCategory.LINEAR, true, emptyList(), selectorFields(),
+        ),
+        BlockMetadata(
+            BlockType.SET_TEXT_SELECTOR, "定位并输入文本", "无障碍 setText",
+            BlockCategory.LINEAR, true, emptyList(),
+            listOf(BlockParamField("input", "要输入的文本", FieldKind.TEXT, "hello")) + selectorFields(),
+        ),
+        BlockMetadata(
+            BlockType.WAIT_FOR_SELECTOR, "等待控件出现", "超时则抛出错误",
+            BlockCategory.LINEAR, true, emptyList(), selectorFields(),
+        ),
+        BlockMetadata(
+            BlockType.CLICK_POINT, "点击坐标", "坐标点击 / 长按",
+            BlockCategory.LINEAR, true, emptyList(),
+            listOf(
+                BlockParamField("x", "X", FieldKind.NUMBER, "540"),
+                BlockParamField("y", "Y", FieldKind.NUMBER, "1200"),
+                BlockParamField("longPressMs", "长按毫秒 (0 = 点击)", FieldKind.NUMBER, "0"),
             ),
         ),
         BlockMetadata(
@@ -147,6 +172,16 @@ object BlockMetadataCatalog {
             BlockCategory.READONLY, false, emptyList(), emptyList(),
         ),
     ).associateBy { it.type }
+
+    private fun selectorFields(): List<BlockParamField> = listOf(
+        BlockParamField("id", "控件 ID (优先)", FieldKind.TEXT, "btn_ok"),
+        BlockParamField("text", "控件文本 (text)", FieldKind.TEXT, "确定"),
+        BlockParamField("desc", "无障碍描述 (desc)", FieldKind.TEXT, ""),
+        BlockParamField("className", "类名 (className)", FieldKind.TEXT, ""),
+        BlockParamField("depth", "深度 (depth)", FieldKind.NUMBER, ""),
+        BlockParamField("indexInParent", "父内序号", FieldKind.NUMBER, ""),
+        BlockParamField("timeout", "查找超时 (ms)", FieldKind.NUMBER, "3000"),
+    )
 
     val editableTypes: List<BlockType> =
         metadata.values.filter { it.editable }.map { it.type }

@@ -76,7 +76,7 @@ class OverlayService : Service() {
             return START_NOT_STICKY
         }
         if (!Settings.canDrawOverlays(this)) {
-            toast("没有悬浮窗权限，请先在设备页授权。")
+            toast(getString(R.string.overlay_no_permission))
             stopSelf()
             return START_NOT_STICKY
         }
@@ -86,6 +86,9 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         running = false
+        snapAnimator?.cancel()
+        snapAnimator = null
+        bubble?.removeCallbacks(sleepRunnable)
         removePicker()
         panel?.let { runCatching { windowManager.removeView(it) } }
         panel = null
@@ -95,6 +98,7 @@ class OverlayService : Service() {
         super.onDestroy()
     }
 
+    @android.annotation.SuppressLint("ClickableViewAccessibility") // performClick() is called on tap in ACTION_UP.
     private fun showBubble() {
         if (bubble != null) return
         val size = dp(56)
@@ -129,6 +133,8 @@ class OverlayService : Service() {
         view.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    wake(view)
+                    snapAnimator?.cancel()
                     downRawX = event.rawX
                     downRawY = event.rawY
                     startX = params.x
@@ -150,7 +156,16 @@ class OverlayService : Service() {
                     if (!moved) {
                         view.performClick()
                         togglePanel()
+                    } else {
+                        snapToEdge(view, params)
                     }
+                    scheduleSleep(view)
+                    true
+                }
+
+                MotionEvent.ACTION_CANCEL -> {
+                    snapToEdge(view, params)
+                    scheduleSleep(view)
                     true
                 }
 
@@ -162,10 +177,51 @@ class OverlayService : Service() {
         runCatching {
             windowManager.addView(view, params)
             bubble = view
-            view.post { clampWindow(view, params) }
+            view.post {
+                clampWindow(view, params)
+                snapToEdge(view, params)
+                scheduleSleep(view)
+            }
         }.onFailure {
-            toast("悬浮窗添加失败：${it.message}")
+            toast(getString(R.string.overlay_add_failed, it.message.orEmpty()))
             stopSelf()
+        }
+    }
+
+    private var snapAnimator: android.animation.ValueAnimator? = null
+    private val sleepRunnable = Runnable {
+        bubble?.takeIf { panel == null && pickerView == null }
+            ?.animate()?.alpha(SLEEP_ALPHA)?.setDuration(300)?.start()
+    }
+
+    private fun wake(view: View) {
+        view.removeCallbacks(sleepRunnable)
+        view.animate().cancel()
+        view.alpha = 1f
+    }
+
+    private fun scheduleSleep(view: View) {
+        view.removeCallbacks(sleepRunnable)
+        view.postDelayed(sleepRunnable, SLEEP_DELAY_MS)
+    }
+
+    /** Animate the bubble to the nearest horizontal screen edge. */
+    private fun snapToEdge(view: View, params: WindowManager.LayoutParams) {
+        val w = view.width.coerceAtLeast(dp(56))
+        val maxX = (screenWidth() - w).coerceAtLeast(0)
+        val target = if (params.x + w / 2 < screenWidth() / 2) 0 else maxX
+        params.y = params.y.coerceIn(0, (screenHeight() - view.height).coerceAtLeast(0))
+        snapAnimator?.cancel()
+        snapAnimator = android.animation.ValueAnimator.ofInt(params.x, target).apply {
+            duration = 220
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener {
+                if (view.isAttachedToWindow) {
+                    params.x = it.animatedValue as Int
+                    runCatching { windowManager.updateViewLayout(view, params) }
+                }
+            }
+            start()
         }
     }
 
@@ -193,15 +249,15 @@ class OverlayService : Service() {
             setPadding(dp(8), dp(8), dp(8), dp(8))
             elevation = dp(10).toFloat()
         }
-        layout.addView(actionButton("◎  取色") {
+        layout.addView(actionButton(getString(R.string.overlay_action_pick)) {
             hidePanel()
             startPicker(PickMode.COLOR)
         })
-        layout.addView(actionButton("▭  框选") {
+        layout.addView(actionButton(getString(R.string.overlay_action_crop)) {
             hidePanel()
             startPicker(PickMode.REGION)
         })
-        layout.addView(actionButton("■  停止悬浮") {
+        layout.addView(actionButton(getString(R.string.overlay_action_stop)) {
             stopSelf()
         })
 
@@ -226,6 +282,7 @@ class OverlayService : Service() {
     private fun hidePanel() {
         panel?.let { runCatching { windowManager.removeView(it) } }
         panel = null
+        bubble?.let { scheduleSleep(it) }
     }
 
     private fun actionButton(label: String, onClick: () -> Unit): TextView =
@@ -240,7 +297,7 @@ class OverlayService : Service() {
     private fun startPicker(mode: PickMode) {
         if (picking || pickerView != null) return
         if (!CaptureBridge.isActive()) {
-            toast("请先在工作台授权屏幕捕获，再使用拾色/框选。")
+            toast(getString(R.string.overlay_need_capture))
             val intent = Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             runCatching { startActivity(intent) }
@@ -253,7 +310,7 @@ class OverlayService : Service() {
             val bitmap = runCatching { CaptureBridge.capture() }.getOrNull()
             picking = false
             if (bitmap == null) {
-                toast("截图为空；请回到工作台重新授权屏幕捕获。")
+                toast(getString(R.string.overlay_frame_empty))
                 return@launch
             }
             addPicker(bitmap, mode)
@@ -288,7 +345,7 @@ class OverlayService : Service() {
             windowManager.addView(view, params)
             pickerView = view
         }.onFailure {
-            toast("无法显示拾取层：${it.message}")
+            toast(getString(R.string.overlay_picker_failed, it.message.orEmpty()))
             removePicker()
         }
     }
@@ -297,7 +354,7 @@ class OverlayService : Service() {
         when (result) {
             is PickResult.Color -> {
                 copyToClipboard(result.hex)
-                toast("已复制 ${result.hex}（${result.x}, ${result.y}）")
+                toast(getString(R.string.overlay_color_copied, result.hex, result.x, result.y))
             }
 
             is PickResult.Region -> {
@@ -308,13 +365,13 @@ class OverlayService : Service() {
                     val file = savePng(cropped)
                     cropped.recycle()
                     copyToClipboard(file.absolutePath)
-                    toast("已保存框选图 ${width}×${height}：${file.absolutePath}")
+                    toast(getString(R.string.overlay_crop_saved, width, height, file.absolutePath))
                 }.onFailure {
-                    toast("框选失败：${it.message}")
+                    toast(getString(R.string.overlay_crop_failed, it.message.orEmpty()))
                 }
             }
 
-            PickResult.Cancelled -> toast("已取消拾取")
+            PickResult.Cancelled -> toast(getString(R.string.overlay_pick_cancelled))
         }
         pickerBitmap?.let { if (!it.isRecycled) it.recycle() }
         pickerBitmap = null
@@ -356,9 +413,21 @@ class OverlayService : Service() {
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()
 
-    private fun screenWidth(): Int = resources.displayMetrics.widthPixels
+    private fun screenWidth(): Int = DisplayGeometry.realSize(this).first
 
-    private fun screenHeight(): Int = resources.displayMetrics.heightPixels
+    private fun screenHeight(): Int = DisplayGeometry.realSize(this).second
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Rotation / density change: keep bubble on screen and on an edge.
+        val view = bubble ?: return
+        val params = bubbleParams ?: return
+        hidePanel()
+        view.post {
+            clampWindow(view, params)
+            snapToEdge(view, params)
+        }
+    }
 
     private fun toast(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
@@ -404,6 +473,8 @@ class OverlayService : Service() {
         const val ACTION_STOP = "autojs6.mobile.studio.overlay.STOP"
         private const val CHANNEL_ID = "studio_overlay"
         private const val NOTIFICATION_ID = 4102
+        private const val SLEEP_ALPHA = 0.45f
+        private const val SLEEP_DELAY_MS = 3_000L
 
         @Volatile
         var running: Boolean = false

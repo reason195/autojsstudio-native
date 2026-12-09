@@ -71,7 +71,11 @@ class ScreenCaptureService : Service() {
                 startProjection(resultCode, data)
             }
 
-            ACTION_STOP -> stopSelf()
+            ACTION_STOP -> {
+                releaseProjection()
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
         }
         return START_NOT_STICKY
     }
@@ -197,15 +201,26 @@ class ScreenCaptureService : Service() {
         val rowPadding = rowStride - pixelStride * width
         val paddedWidth = width + rowPadding / pixelStride
 
-        val padded = Bitmap.createBitmap(paddedWidth, height, Bitmap.Config.ARGB_8888)
-        padded.copyPixelsFromBuffer(buffer)
-        if (paddedWidth == width) return padded
-        val cropped = Bitmap.createBitmap(padded, 0, 0, width, height)
-        padded.recycle()
-        return cropped
+        if (width <= 0 || height <= 0 || rowStride < pixelStride * width) return null
+        val padded = runCatching {
+            Bitmap.createBitmap(paddedWidth, height, Bitmap.Config.ARGB_8888)
+        }.getOrNull() ?: return null
+        return try {
+            padded.copyPixelsFromBuffer(buffer)
+            if (paddedWidth == width) {
+                padded
+            } else {
+                Bitmap.createBitmap(padded, 0, 0, width, height).also { padded.recycle() }
+            }
+        } catch (t: Throwable) {
+            if (!padded.isRecycled) padded.recycle()
+            null
+        }
     }
 
     private fun releaseProjection() {
+        CaptureBridge.detach(this)
+        runCatching { imageReader?.setOnImageAvailableListener(null, null) }
         runCatching { virtualDisplay?.release() }
         virtualDisplay = null
         runCatching { imageReader?.close() }
@@ -241,13 +256,23 @@ class ScreenCaptureService : Service() {
             Intent(this, ScreenCaptureService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val text = getString(autojs6.mobile.studio.R.string.notification_capture_text)
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .setContentTitle(getString(autojs6.mobile.studio.R.string.notification_capture_title))
-            .setContentText(getString(autojs6.mobile.studio.R.string.notification_capture_text))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setColor(ContextCompat.getColor(this, autojs6.mobile.studio.R.color.studio_lime))
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(true)
+            .setUsesChronometer(true)
             .setOngoing(true)
             .setContentIntent(openApp)
-            .addAction(0, getString(autojs6.mobile.studio.R.string.capture_stop), stop)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, getString(autojs6.mobile.studio.R.string.capture_stop), stop)
             .build()
     }
 

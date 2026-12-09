@@ -22,6 +22,12 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import autojs6.mobile.studio.core.net.NetCalls
+import autojs6.mobile.studio.core.net.NetErrorKind
+import autojs6.mobile.studio.core.net.NetErrors
+import autojs6.mobile.studio.core.net.RetryPolicy
+import autojs6.mobile.studio.core.net.withRetry
+import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -61,6 +67,7 @@ class AiClient(
                         "clickSelector", "swipe", "ocr", "findColor", "findMultiColors",
                         "barcodeDetectAll", "yoloDetect", "if", "forOf", "whileGuard",
                         "tryCatch", "flow", "mailSend",
+                        "longClickSelector", "setTextSelector", "waitForSelector", "clickPoint",
                     ).forEach { add(JsonPrimitive(it)) }
                 })
             })
@@ -92,7 +99,7 @@ class AiClient(
     }
 
     suspend fun listModels(credentials: AiServiceCredentials): List<String> =
-        withContext(Dispatchers.IO) {
+        withRetry(RetryPolicy.IDEMPOTENT) { NetCalls.cancellableIo {
             val base = credentials.profile.baseUrl.trimEnd('/')
             val request = Request.Builder()
                 .url("$base/models")
@@ -104,9 +111,9 @@ class AiClient(
                 .get()
                 .build()
             try {
-                http.newCall(request).execute().use { response ->
+                NetCalls.track(http.newCall(request)).execute().use { response ->
                     val body = response.body?.string().orEmpty()
-                    if (!response.isSuccessful) throw AiRequestException(statusMessage(response.code))
+                    if (!response.isSuccessful) throw httpFailure(response)
                     val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
                         ?: throw AiRequestException("模型列表不是有效 JSON。")
                     val data = root["data"] as? JsonArray ?: return@use emptyList()
@@ -115,9 +122,9 @@ class AiClient(
                     }.distinct().sorted().take(200)
                 }
             } catch (error: IOException) {
-                throw AiRequestException("无法连接模型服务，请检查网络与 API 地址。")
+                throw AiRequestException("无法连接模型服务，请检查网络与 API 地址。", kind = NetErrors.fromIo(error))
             }
-        }
+        } }
 
     suspend fun complete(
         credentials: AiServiceCredentials,
@@ -143,7 +150,7 @@ class AiClient(
         }
     }
 
-    private fun <T> executeChat(
+    private suspend fun <T> executeChat(
         credentials: AiServiceCredentials,
         payload: JsonObject,
         timeoutSeconds: Long,
@@ -165,10 +172,11 @@ class AiClient(
             .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
             .build()
 
+        return withRetry(RetryPolicy.CHAT) { NetCalls.cancellableIo {
         try {
-            callClient.newCall(request).execute().use { response ->
+            NetCalls.track(callClient.newCall(request)).execute().use { response ->
                 val bodyText = response.body?.string().orEmpty()
-                if (!response.isSuccessful) throw AiRequestException(statusMessage(response.code))
+                if (!response.isSuccessful) throw httpFailure(response)
                 val root = runCatching { json.parseToJsonElement(bodyText) }.getOrNull()
                     ?: throw AiRequestException("AI 服务返回了无法解析的响应。")
                 val rootObject = root as? JsonObject
@@ -190,14 +198,26 @@ class AiClient(
                             "contentLen=${content?.length ?: -1} reasoningLen=${reasoning?.length ?: -1}",
                     )
                 }
-                return parse(root)
+                parse(root)
             }
-        } catch (error: java.net.SocketTimeoutException) {
-            throw AiRequestException("AI 请求超时，当前草稿未更改。请检查网络后重试。")
         } catch (error: IOException) {
-            throw AiRequestException("无法连接 AI 服务，请检查网络、API 地址与证书。")
+            val kind = NetErrors.fromIo(error)
+            val message = if (kind == NetErrorKind.TIMEOUT) {
+                "AI 请求超时，当前草稿未更改。请检查网络后重试。"
+            } else {
+                "无法连接 AI 服务，请检查网络、API 地址与证书。"
+            }
+            throw AiRequestException(message, kind = kind)
         }
+        } }
     }
+
+    private fun httpFailure(response: Response): AiRequestException = AiRequestException(
+        statusMessage(response.code),
+        kind = NetErrors.fromStatus(response.code),
+        status = response.code,
+        retryAfterMs = NetErrors.parseRetryAfterMillis(response.header("Retry-After")),
+    )
 
     private fun parseChoices(root: JsonElement): JsonObject? {
         val obj = root as? JsonObject ?: return null
@@ -278,7 +298,7 @@ class AiClient(
             "For if/while conditions use only simple identifiers, literals, property access and boolean/comparison/arithmetic operators; never use function calls or global objects.",
             "For forOf.list use a simple identifier or a JSON array of scalar values. Keep the project concise and under 120 blocks.",
             "All block ids must be unique. Use the existing AutoJs6 Block DSL semantics; do not invent Block types.",
-            "Allowed params only: sleep{ms}, keepAwake{ms}, intent{url}, clickSelector{id,desc,text,timeout}, swipe{x1,y1,x2,y2,duration}, ocr{engine=mlkit|paddle|rapid}, findColor{color,x,y,width,height}, findMultiColors{color,dx,dy,extraColor}, yoloDetect{modelDir,component}, if{condition}, forOf{item,list}, whileGuard{condition,max,interval}, tryCatch{error}, flow{selector,timeout}, mailSend{to,subject,body}. Do not add any other params; in particular use ms, not duration, for sleep.",
+            "Allowed params only: sleep{ms}, keepAwake{ms}, intent{url}, clickSelector{id,desc,text,timeout}, swipe{x1,y1,x2,y2,duration}, ocr{engine=mlkit|paddle|rapid}, findColor{color,x,y,width,height}, findMultiColors{color,dx,dy,extraColor}, yoloDetect{modelDir,component}, if{condition}, forOf{item,list}, whileGuard{condition,max,interval}, tryCatch{error}, flow{selector,timeout}, mailSend{to,subject,body}, longClickSelector{id,desc,text,className,depth,indexInParent,timeout}, setTextSelector{input,id,desc,text,className,depth,indexInParent,timeout}, waitForSelector{id,desc,text,className,depth,indexInParent,timeout}, clickPoint{x,y,longPressMs}; clickSelector also accepts className,depth,indexInParent. Do not add any other params; in particular use ms, not duration, for sleep.",
         ).joinToString("\n")
 
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()

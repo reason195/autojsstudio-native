@@ -11,7 +11,7 @@ import autojs6.mobile.studio.core.model.Project
 import autojs6.mobile.studio.core.store.ProjectLibraryOps
 import autojs6.mobile.studio.core.store.ProjectLibraryState
 
-enum class StudioPanel { WRITE, BLOCKS, DIAGNOSE, AGENT, DEVICE }
+enum class StudioPanel { WRITE, BLOCKS, DIAGNOSE, AGENT, DEVICE, INSPECTOR }
 
 data class NativeStatus(
     val accessibility: Boolean = false,

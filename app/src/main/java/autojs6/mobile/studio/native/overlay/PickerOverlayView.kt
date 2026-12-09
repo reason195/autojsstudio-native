@@ -25,6 +25,7 @@ enum class PickMode { COLOR, REGION }
  * Full-screen overlay that samples or crops from a MediaProjection frame.
  * Touch coordinates are mapped back to source pixels.
  */
+@android.annotation.SuppressLint("ViewConstructor") // Created programmatically only, never inflated.
 class PickerOverlayView(
     context: Context,
     private val source: Bitmap,
@@ -66,6 +67,11 @@ class PickerOverlayView(
     private var currentScreenY = -1f
     private var dragging = false
     private val cancelRect = RectF()
+    private val frameRect = RectF()
+    private val regionRect = RectF()
+    private val chipRect = RectF()
+    private val srcRect = Rect()
+    private val cancelLabel = context.getString(autojs6.mobile.studio.R.string.overlay_cancel)
     private var finished = false
 
     override fun onDraw(canvas: Canvas) {
@@ -73,12 +79,12 @@ class PickerOverlayView(
         val viewHeight = height.toFloat()
         if (viewWidth <= 0f || viewHeight <= 0f) return
 
-        canvas.drawBitmap(
-            source,
-            null,
-            RectF(0f, 0f, viewWidth, viewHeight),
-            paint,
-        )
+        // Draw the frame in screen space so it lines up with the real display
+        // even if the overlay window is offset (status bar / cutout / OEM).
+        val loc = screenLocation()
+        val (realW, realH) = DisplayGeometry.realSize(context)
+        frameRect.set(-loc[0].toFloat(), -loc[1].toFloat(), realW - loc[0].toFloat(), realH - loc[1].toFloat())
+        canvas.drawBitmap(source, null, frameRect, paint)
 
         if (mode == PickMode.REGION) {
             canvas.drawRect(0f, 0f, viewWidth, viewHeight, scrim)
@@ -89,12 +95,8 @@ class PickerOverlayView(
                 val bottom = max(downY, currentY)
                 if (right - left > 2f && bottom - top > 2f) {
                     val src = sourceRect(left, top, right, bottom)
-                    canvas.drawBitmap(
-                        source,
-                        src,
-                        RectF(left, top, right, bottom),
-                        paint,
-                    )
+                    regionRect.set(left, top, right, bottom)
+                    canvas.drawBitmap(source, src, regionRect, paint)
                     stroke.color = Color.parseColor("#C6F36A")
                     stroke.strokeWidth = 2f * density
                     canvas.drawRect(left, top, right, bottom, stroke)
@@ -135,7 +137,7 @@ class PickerOverlayView(
         cancelRect.set(right - widthPx, 28f * density, right, 28f * density + heightPx)
         canvas.drawRoundRect(cancelRect, 16f * density, 16f * density, cancelBackground)
         val baseline = cancelRect.centerY() - (cancelText.descent() + cancelText.ascent()) / 2f
-        canvas.drawText("取消", cancelRect.centerX(), baseline, cancelText)
+        canvas.drawText(cancelLabel, cancelRect.centerX(), baseline, cancelText)
     }
 
     private fun drawChip(canvas: Canvas, text: String, x: Float, y: Float) {
@@ -143,7 +145,7 @@ class PickerOverlayView(
         val textWidth = chipText.measureText(text)
         val left = x.coerceIn(8f * density, width - textWidth - padding * 2 - 8f * density)
         val top = y.coerceIn(8f * density, height - 44f * density)
-        val rect = RectF(left, top, left + textWidth + padding * 2, top + 30f * density)
+        val rect = chipRect.apply { set(left, top, left + textWidth + padding * 2, top + 30f * density) }
         canvas.drawRoundRect(rect, 8f * density, 8f * density, chipBackground)
         val baseline = rect.centerY() - (chipText.descent() + chipText.ascent()) / 2f
         canvas.drawText(text, left + padding, baseline, chipText)
@@ -180,6 +182,7 @@ class PickerOverlayView(
             }
 
             MotionEvent.ACTION_UP -> {
+                performClick()
                 dragging = false
                 currentX = event.x
                 currentY = event.y
@@ -222,9 +225,15 @@ class PickerOverlayView(
     }
 
     private fun toScreen(event: MotionEvent): Pair<Float, Float> {
-        val location = IntArray(2)
-        getLocationOnScreen(location)
-        return (event.x + location[0]) to (event.y + location[1])
+        // rawX/rawY are already global display coordinates; fall back to
+        // window location + local coords when OEMs report odd raw values.
+        val location = screenLocation()
+        val viaWindow = (event.x + location[0]) to (event.y + location[1])
+        val raw = event.rawX to event.rawY
+        val (w, h) = DisplayGeometry.realSize(context)
+        val rawValid = raw.first in 0f..w.toFloat() && raw.second in 0f..h.toFloat() &&
+            abs(raw.first - viaWindow.first) < 4f * density && abs(raw.second - viaWindow.second) < 4f * density
+        return if (rawValid) raw else viaWindow
     }
 
     private fun sampleHexAtScreen(screenX: Float, screenY: Float): String {
@@ -240,45 +249,32 @@ class PickerOverlayView(
      * independent of the window transform.
      */
     private fun sourceXFromScreen(screenX: Float): Int {
-        val screenWidth = resources.displayMetrics.widthPixels.coerceAtLeast(1)
+        val screenWidth = DisplayGeometry.realSize(context).first
         return (screenX * source.width.toFloat() / screenWidth)
             .toInt()
             .coerceIn(0, source.width - 1)
     }
 
     private fun sourceYFromScreen(screenY: Float): Int {
-        val screenHeight = resources.displayMetrics.heightPixels.coerceAtLeast(1)
+        val screenHeight = DisplayGeometry.realSize(context).second
         return (screenY * source.height.toFloat() / screenHeight)
             .toInt()
             .coerceIn(0, source.height - 1)
     }
 
-    private fun sourceX(viewX: Float): Int {
-        val screenWidth = resources.displayMetrics.widthPixels.coerceAtLeast(1)
-        val raw = (getLocationOnScreenX() + viewX)
-        return (raw * source.width.toFloat() / screenWidth).toInt().coerceIn(0, source.width - 1)
-    }
+    private fun sourceX(viewX: Float): Int = sourceXFromScreen(screenLocation()[0] + viewX)
 
-    private fun sourceY(viewY: Float): Int {
-        val screenHeight = resources.displayMetrics.heightPixels.coerceAtLeast(1)
-        val raw = (getLocationOnScreenY() + viewY)
-        return (raw * source.height.toFloat() / screenHeight).toInt().coerceIn(0, source.height - 1)
-    }
+    private fun sourceY(viewY: Float): Int = sourceYFromScreen(screenLocation()[1] + viewY)
 
-    private fun getLocationOnScreenX(): Float {
-        val location = IntArray(2)
-        getLocationOnScreen(location)
-        return location[0].toFloat()
-    }
+    private val locationBuffer = IntArray(2)
 
-    private fun getLocationOnScreenY(): Float {
-        val location = IntArray(2)
-        getLocationOnScreen(location)
-        return location[1].toFloat()
+    private fun screenLocation(): IntArray {
+        getLocationOnScreen(locationBuffer)
+        return locationBuffer
     }
 
     private fun sourceRect(left: Float, top: Float, right: Float, bottom: Float): Rect =
-        Rect(sourceX(left), sourceY(top), sourceX(right), sourceY(bottom))
+        srcRect.apply { set(sourceX(left), sourceY(top), sourceX(right), sourceY(bottom)) }
 
     override fun performClick(): Boolean {
         super.performClick()

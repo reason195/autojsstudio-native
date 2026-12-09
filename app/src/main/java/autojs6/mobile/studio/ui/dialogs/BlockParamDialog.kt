@@ -1,32 +1,21 @@
 package autojs6.mobile.studio.ui.dialogs
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Surface
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import autojs6.mobile.studio.R
 import autojs6.mobile.studio.core.ai.AiSchemaValidator
 import autojs6.mobile.studio.core.block.BlockMetadataCatalog
 import autojs6.mobile.studio.core.block.BlockPath
@@ -34,10 +23,16 @@ import autojs6.mobile.studio.core.block.FieldKind
 import autojs6.mobile.studio.core.model.Block
 import autojs6.mobile.studio.core.model.BlockType
 import autojs6.mobile.studio.core.model.paramText
+import autojs6.mobile.studio.ui.components.Callout
+import autojs6.mobile.studio.ui.components.CollapsibleSection
+import autojs6.mobile.studio.ui.components.EmptyHint
 import autojs6.mobile.studio.ui.components.GhostButton
 import autojs6.mobile.studio.ui.components.PrimaryButton
+import autojs6.mobile.studio.ui.components.Reveal
+import autojs6.mobile.studio.ui.components.StudioSheet
 import autojs6.mobile.studio.ui.components.StudioTextField
 import autojs6.mobile.studio.ui.components.Tag
+import autojs6.mobile.studio.ui.theme.Spacing
 import autojs6.mobile.studio.ui.theme.StudioColors
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -56,76 +51,57 @@ fun BlockParamDialog(
             meta.fields.forEach { field -> this[field.key] = block.paramText(field.key) }
         }
     }
-    var error by remember(block.id) { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var error by remember(block.id) { mutableStateOf<String?>(null) }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = true)) {
-        Surface(
-            color = StudioColors.Panel,
-            shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(1.dp, StudioColors.Line),
-        ) {
-            Column(
-                modifier = Modifier
-                    .padding(16.dp)
-                    .heightIn(max = 580.dp)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Tag(meta.type.wireName, StudioColors.Cyan)
-                    Tag("${path.label()} #${index + 1}", StudioColors.Muted)
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(meta.title, color = StudioColors.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text(meta.subtitle, color = StudioColors.Muted, fontSize = 10.sp)
-                Spacer(Modifier.height(12.dp))
+    StudioSheet(
+        title = meta.title,
+        subtitle = meta.subtitle,
+        onDismiss = onDismiss,
+        tags = {
+            Tag(meta.type.wireName, StudioColors.Cyan)
+            Tag("${path.label()} #${index + 1}", StudioColors.Muted)
+        },
+    ) {
+        if (meta.fields.isEmpty()) EmptyHint(stringResource(R.string.param_none))
 
-                if (meta.fields.isEmpty()) {
-                    Text("该积木没有可编辑参数。", color = StudioColors.Muted, fontSize = 12.sp)
-                }
+        meta.fields.forEach { field ->
+            StudioTextField(
+                value = values[field.key].orEmpty(),
+                onValueChange = { values[field.key] = it; error = null },
+                label = field.label,
+                placeholder = field.placeholder,
+                keyboardType = if (field.kind == FieldKind.NUMBER) KeyboardType.Number else KeyboardType.Text,
+                supportingText = field.helper.takeIf { it.isNotBlank() },
+            )
+            Spacer(Modifier.height(Spacing.sm))
+        }
 
-                meta.fields.forEach { field ->
-                    StudioTextField(
-                        value = values[field.key].orEmpty(),
-                        onValueChange = { values[field.key] = it },
-                        label = field.label,
-                        placeholder = field.placeholder,
-                        keyboardType = if (field.kind == FieldKind.NUMBER) KeyboardType.Number else KeyboardType.Text,
-                        supportingText = field.helper.takeIf { it.isNotBlank() },
-                    )
-                    Spacer(Modifier.height(8.dp))
-                }
-
-                error?.let {
-                    Text(it, color = StudioColors.Red, fontSize = 11.sp, lineHeight = 16.sp)
-                    Spacer(Modifier.height(8.dp))
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PrimaryButton(
-                        text = "保存参数",
-                        onClick = {
-                            val validation = validate(block.type, meta.fields.map { it.key }, values.toMap())
-                            if (validation.isSuccess) {
-                                onSave(validation.getOrThrow())
-                            } else {
-                                error = validation.exceptionOrNull()?.message
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    GhostButton("取消", onDismiss)
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "参数写入同一个 Project；不触发 MCP 或脚本执行。",
-                    color = StudioColors.Muted,
-                    fontSize = 9.sp,
-                )
+        Reveal(error != null) {
+            error?.let {
+                Callout(it, StudioColors.Red)
+                Spacer(Modifier.height(Spacing.sm))
             }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            PrimaryButton(
+                text = stringResource(R.string.param_save),
+                onClick = {
+                    val validation = validate(block.type, meta.fields.map { it.key }, values.toMap())
+                    if (validation.isSuccess) onSave(validation.getOrThrow())
+                    else error = validation.exceptionOrNull()?.message
+                },
+                modifier = Modifier.weight(1f),
+            )
+            GhostButton(stringResource(R.string.action_cancel), onDismiss)
+        }
+        CollapsibleSection(stringResource(R.string.section_about), key = "param_about") {
+            Text(stringResource(R.string.param_hint), color = StudioColors.Muted, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
 
+// Validation messages are domain errors surfaced verbatim; kept here unchanged to preserve behavior.
 private fun validate(
     type: BlockType,
     fields: List<String>,

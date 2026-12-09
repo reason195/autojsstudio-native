@@ -1,19 +1,21 @@
 package autojs6.mobile.studio.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -26,20 +28,27 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import autojs6.mobile.studio.R
 import autojs6.mobile.studio.core.mcp.McpTool
 import autojs6.mobile.studio.core.model.PluginState
 import autojs6.mobile.studio.native.saf.SafEntry
 import autojs6.mobile.studio.ui.McpPresetUi
+import autojs6.mobile.studio.ui.StudioPanel
 import autojs6.mobile.studio.ui.StudioUiState
 import autojs6.mobile.studio.ui.StudioViewModel
+import autojs6.mobile.studio.ui.components.Callout
+import autojs6.mobile.studio.ui.components.CollapsibleSection
+import autojs6.mobile.studio.ui.components.MenuAction
+import autojs6.mobile.studio.ui.components.OverflowMenu
+import autojs6.mobile.studio.ui.components.PrimaryButton
+import autojs6.mobile.studio.ui.components.StudioDropdown
+import autojs6.mobile.studio.ui.components.CardTitle
 import autojs6.mobile.studio.ui.components.DividerLine
+import autojs6.mobile.studio.ui.components.EmptyState
 import autojs6.mobile.studio.ui.components.GhostButton
 import autojs6.mobile.studio.ui.components.KeyValueRow
 import autojs6.mobile.studio.ui.components.SectionHeader
@@ -47,7 +56,10 @@ import autojs6.mobile.studio.ui.components.StatusDot
 import autojs6.mobile.studio.ui.components.StudioCard
 import autojs6.mobile.studio.ui.components.StudioTextField
 import autojs6.mobile.studio.ui.components.Tag
+import autojs6.mobile.studio.ui.theme.Spacing
 import autojs6.mobile.studio.ui.theme.StudioColors
+import autojs6.mobile.studio.ui.theme.StudioMono
+import autojs6.mobile.studio.ui.theme.StudioRadius
 import kotlinx.coroutines.launch
 
 @Composable
@@ -77,149 +89,155 @@ fun DeviceScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(horizontal = Spacing.screenH, vertical = Spacing.screenV),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         item {
             SectionHeader(
-                eyebrow = "05 / 设备",
-                title = "原生能力与 Bridge",
-                right = "本机进程内原生实现",
+                eyebrow = stringResource(R.string.device_eyebrow),
+                title = stringResource(R.string.device_title),
+                right = stringResource(R.string.device_right),
             )
         }
 
         item {
             StudioCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                val active = state.native.accessibility || state.native.projection
+                CardTitle(
+                    stringResource(R.string.device_native_title),
+                    trailing = { Tag(if (active) "ACTIVE" else "STANDBY", if (active) StudioColors.Lime else StudioColors.Muted) },
+                )
+                Spacer(Modifier.height(Spacing.sm))
+                NativeRow(
+                    stringResource(R.string.device_a11y),
+                    state.native.accessibility,
+                    stringResource(if (state.native.accessibility) R.string.state_enabled else R.string.state_disabled),
                 ) {
-                    Text("本机原生能力", color = StudioColors.Text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Tag(
-                        if (state.native.accessibility || state.native.projection) "ACTIVE" else "STANDBY",
-                        if (state.native.accessibility || state.native.projection) StudioColors.Lime else StudioColors.Muted,
-                    )
+                    GhostButton(stringResource(R.string.device_system_settings), onOpenAccessibility, color = StudioColors.Cyan)
                 }
-                Spacer(Modifier.height(10.dp))
-                NativeRow("无障碍控件服务", state.native.accessibility, if (state.native.accessibility) "已启用" else "未启用") {
-                    GhostButton("系统设置", onOpenAccessibility, color = StudioColors.Cyan)
-                }
-                NativeRow("屏幕捕获", state.native.projection, if (state.native.projection) "运行中" else "未授权") {
+                NativeRow(
+                    stringResource(R.string.device_capture),
+                    state.native.projection,
+                    stringResource(if (state.native.projection) R.string.device_running else R.string.device_unauthorized),
+                ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        GhostButton(if (state.native.projection) "重新授权" else "授权", onRequestCapture)
+                        GhostButton(
+                            stringResource(if (state.native.projection) R.string.device_reauthorize else R.string.device_authorize),
+                            onRequestCapture,
+                        )
                         if (state.native.projection) {
-                            GhostButton("停止", viewModel::stopCapture, color = StudioColors.Red)
+                            GhostButton(stringResource(R.string.agent_stop), viewModel::stopCapture, color = StudioColors.Red)
                         }
                     }
                 }
                 NativeRow(
-                    "悬浮控制台",
+                    stringResource(R.string.device_overlay),
                     state.native.overlayPermission && state.native.overlayRunning,
-                    when {
-                        !state.native.overlayPermission -> "缺少悬浮窗权限"
-                        state.native.overlayRunning -> "运行中"
-                        else -> "已授权，未启动"
-                    },
+                    stringResource(
+                        when {
+                            !state.native.overlayPermission -> R.string.device_overlay_no_perm
+                            state.native.overlayRunning -> R.string.device_running
+                            else -> R.string.device_overlay_idle
+                        },
+                    ),
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (state.native.overlayRunning) {
-                            GhostButton("停止", viewModel::stopOverlay, color = StudioColors.Red)
-                        } else if (!state.native.overlayPermission) {
-                            GhostButton("授权", onOpenOverlayPermission)
-                        } else {
-                            GhostButton("启动", viewModel::startOverlay, color = StudioColors.Lime)
-                        }
+                    when {
+                        state.native.overlayRunning ->
+                            GhostButton(stringResource(R.string.agent_stop), viewModel::stopOverlay, color = StudioColors.Red)
+                        !state.native.overlayPermission ->
+                            GhostButton(stringResource(R.string.device_authorize), onOpenOverlayPermission)
+                        else ->
+                            GhostButton(stringResource(R.string.device_start), viewModel::startOverlay, color = StudioColors.Lime)
                     }
                 }
-                DividerLine(Modifier.padding(vertical = 8.dp))
-                KeyValueRow("SAF 工作区", state.native.safFolder ?: "未选择")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GhostButton("选择目录", onPickSaf, color = StudioColors.Lime)
-                    if (state.native.safFolder != null) {
-                        GhostButton("取消授权", viewModel::detachSaf)
-                    }
-                    GhostButton("刷新文件", {
-                        scope.launch { safEntries = viewModel.safFiles().getOrDefault(emptyList()) }
-                    })
+                DividerLine(Modifier.padding(vertical = Spacing.sm))
+                KeyValueRow(stringResource(R.string.device_saf), state.native.safFolder ?: stringResource(R.string.device_saf_none))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    GhostButton(stringResource(R.string.device_pick_folder), onPickSaf, color = StudioColors.Lime, modifier = Modifier.weight(1f))
+                    OverflowMenu(
+                        listOf(
+                            MenuAction(stringResource(R.string.device_refresh_files), {
+                                scope.launch { safEntries = viewModel.safFiles().getOrDefault(emptyList()) }
+                            }),
+                            MenuAction(stringResource(R.string.device_revoke), viewModel::detachSaf, enabled = state.native.safFolder != null, destructive = true),
+                        ),
+                    )
                 }
                 if (safEntries.isNotEmpty()) {
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(Spacing.sm))
                     safEntries.take(6).forEach { entry ->
                         Text(
                             "• ${entry.name}  ${entry.size} B",
                             color = StudioColors.Cyan,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 9.sp,
+                            style = StudioMono.label,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                     if (safEntries.size > 6) {
-                        Text("…共 ${safEntries.size} 个文件", color = StudioColors.Muted, fontSize = 9.sp)
+                        Text(
+                            stringResource(R.string.device_file_total, safEntries.size),
+                            color = StudioColors.Muted,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "屏幕捕获每次授权只创建一个虚拟显示；锁屏、状态栏停止按钮或系统回收都会结束会话。悬浮球取色结果会复制到剪贴板，框选 PNG 保存到应用缓存。",
-                    color = StudioColors.Muted,
-                    fontSize = 9.sp,
-                    lineHeight = 14.sp,
-                )
+                CollapsibleSection(stringResource(R.string.section_about), key = "device_native_about") {
+                    Text(stringResource(R.string.device_native_hint), color = StudioColors.Muted, style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
 
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+            CollapsibleSection(
+                stringResource(R.string.device_native_tools),
+                caption = stringResource(R.string.device_native_tools_hint),
+                key = "device_native_tools",
+                trailing = { Tag("${nativeTools.size}", StudioColors.Muted) },
             ) {
-                Text("本机工具（无需 Bridge）", color = StudioColors.Text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Text("${nativeTools.size}", color = StudioColors.Muted, fontSize = 11.sp)
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    nativeTools.forEach { tool -> ToolRow(tool) { onToolClick(tool) } }
+                }
             }
-        }
-        item {
-            Text(
-                "可直接调用无障碍、截屏、取色、SAF 工具并查看真实返回值，用于安装验收；需要先授予对应系统权限。",
-                color = StudioColors.Muted,
-                fontSize = 10.sp,
-                lineHeight = 15.sp,
-            )
-        }
-        items(nativeTools) { tool ->
-            ToolRow(tool) { onToolClick(tool) }
         }
 
         if (state.devMcpPresets.isNotEmpty()) {
             item {
                 StudioCard {
-                    Text("测试 Bridge 预设", color = StudioColors.Text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text(
-                        "来自本机 dev-providers.json（仅 debug）。token 只用于建立当前会话，不显示、不写入偏好。",
-                        color = StudioColors.Muted,
-                        fontSize = 9.sp,
-                        lineHeight = 14.sp,
+                    CardTitle(stringResource(R.string.device_presets_title), caption = stringResource(R.string.device_presets_hint))
+                    Spacer(Modifier.height(Spacing.sm))
+                    var preset by remember(state.devMcpPresets) { mutableStateOf(state.devMcpPresets.firstOrNull()) }
+                    StudioDropdown(
+                        label = stringResource(R.string.device_presets_title),
+                        options = state.devMcpPresets,
+                        selected = preset,
+                        onSelect = { preset = it },
+                        optionLabel = { it.name },
+                        optionCaption = { it.endpoint },
                     )
-                    Spacer(Modifier.height(8.dp))
-                    state.devMcpPresets.forEach { preset ->
-                        PresetRow(preset) { viewModel.connectDevPreset(preset) }
-                    }
+                    Spacer(Modifier.height(Spacing.sm))
+                    PrimaryButton(
+                        stringResource(R.string.device_connect),
+                        { preset?.let(viewModel::connectDevPreset) },
+                        enabled = preset != null && !state.mcp.connecting,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }
 
         item {
             StudioCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("MCP Bridge", color = StudioColors.Text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Tag(if (state.mcp.connected) "CONNECTED" else "OFFLINE", if (state.mcp.connected) StudioColors.Lime else StudioColors.Muted)
-                }
-                Spacer(Modifier.height(10.dp))
+                CardTitle(
+                    "MCP Bridge",
+                    trailing = {
+                        Tag(
+                            if (state.mcp.connected) "CONNECTED" else "OFFLINE",
+                            if (state.mcp.connected) StudioColors.Lime else StudioColors.Muted,
+                        )
+                    },
+                )
+                Spacer(Modifier.height(Spacing.md))
                 StudioTextField(
                     value = endpoint,
                     onValueChange = { endpoint = it },
@@ -227,16 +245,16 @@ fun DeviceScreen(
                     placeholder = "http://192.168.1.10:9127/mcp",
                     keyboardType = KeyboardType.Uri,
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(Spacing.sm))
                 StudioTextField(
                     value = token,
                     onValueChange = { token = it },
-                    label = "Bearer token（仅本次会话内存）",
-                    placeholder = "可留空",
+                    label = stringResource(R.string.device_token_label),
+                    placeholder = stringResource(R.string.device_token_placeholder),
                     keyboardType = KeyboardType.Password,
                 )
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = Spacing.sm).heightIn(min = Spacing.touch),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Switch(
@@ -249,51 +267,49 @@ fun DeviceScreen(
                             uncheckedTrackColor = StudioColors.Line,
                         ),
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "允许 HTTP 明文（仅在可信本机/局域网使用）",
-                        color = StudioColors.Muted,
-                        fontSize = 10.sp,
-                    )
+                    Spacer(Modifier.width(Spacing.sm))
+                    Text(stringResource(R.string.device_allow_http), color = StudioColors.Muted, style = MaterialTheme.typography.bodySmall)
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GhostButton(
-                        if (state.mcp.connected) "重新连接" else "连接并发现工具",
-                        {
-                            viewModel.connectMcp(endpoint, token, allowInsecure)
-                        },
+                Spacer(Modifier.height(Spacing.sm))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    PrimaryButton(
+                        stringResource(if (state.mcp.connected) R.string.device_reconnect else R.string.device_connect_discover),
+                        { viewModel.connectMcp(endpoint, token, allowInsecure) },
                         enabled = !state.mcp.connecting && endpoint.isNotBlank(),
-                        color = StudioColors.Lime,
+                        loading = state.mcp.connecting,
+                        modifier = Modifier.weight(1f),
                     )
-                    if (state.mcp.connected) {
-                        GhostButton("刷新工具", viewModel::refreshTools)
-                        GhostButton("断开", viewModel::disconnectMcp, color = StudioColors.Red)
-                    }
+                    OverflowMenu(
+                        listOf(
+                            MenuAction(stringResource(R.string.device_refresh_tools), viewModel::refreshTools, enabled = state.mcp.connected),
+                            MenuAction(stringResource(R.string.device_refresh_info), { viewModel.refreshDeviceInfo() }),
+                            MenuAction(stringResource(R.string.device_privacy), { viewModel.setPanel(StudioPanel.AGENT) }),
+                            MenuAction(stringResource(R.string.device_disconnect), viewModel::disconnectMcp, enabled = state.mcp.connected, destructive = true),
+                        ),
+                    )
                 }
-                if (!state.mcp.securityWarning.isNullOrBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(state.mcp.securityWarning, color = StudioColors.Orange, fontSize = 9.sp, lineHeight = 14.sp)
+                state.mcp.securityWarning?.takeIf { it.isNotBlank() }?.let {
+                    Spacer(Modifier.height(Spacing.sm))
+                    Callout(it, StudioColors.Orange)
                 }
-                if (!state.mcp.notice.isNullOrBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(state.mcp.notice, color = StudioColors.Cyan, fontSize = 9.sp)
+                state.mcp.notice?.takeIf { it.isNotBlank() }?.let {
+                    Spacer(Modifier.height(Spacing.sm))
+                    Callout(it, StudioColors.Cyan)
                 }
                 if (state.mcp.connected) {
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(Spacing.sm))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Tag(state.mcp.mode?.name ?: "MCP", StudioColors.Cyan)
-                        Tag(state.mcp.protocolVersion ?: "", StudioColors.Muted)
+                        state.mcp.protocolVersion?.takeIf { it.isNotBlank() }?.let { Tag(it, StudioColors.Muted) }
                         Tag("${state.mcp.tools.size} TOOLS", StudioColors.Lime)
                     }
                 }
-                if (state.deviceSummary.line().isNotBlank()) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(state.deviceSummary.line(), color = StudioColors.Cyan, fontSize = 10.sp, lineHeight = 15.sp)
+                val summaryLine = state.deviceSummary.line()
+                if (summaryLine.isNotBlank()) {
+                    Spacer(Modifier.height(Spacing.md))
+                    Text(summaryLine, color = StudioColors.Cyan, style = MaterialTheme.typography.bodySmall)
                 }
-                Spacer(Modifier.height(10.dp))
-                Text("插件", color = StudioColors.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(4.dp))
+                CollapsibleSection(stringResource(R.string.device_plugins), key = "device_plugins") {
                 listOf(
                     "OCR" to state.plugins.ocr,
                     "CV" to state.plugins.opencv,
@@ -305,7 +321,7 @@ fun DeviceScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         row.forEach { (name, status) ->
                             Tag(
-                                "$name ${if (status == PluginState.AVAILABLE) "✓" else if (status == PluginState.MISSING) "✕" else "?"}",
+                                "$name ${when (status) { PluginState.AVAILABLE -> "✓"; PluginState.MISSING -> "✕"; PluginState.UNKNOWN -> "?" }}",
                                 when (status) {
                                     PluginState.AVAILABLE -> StudioColors.Lime
                                     PluginState.MISSING -> StudioColors.Red
@@ -314,25 +330,17 @@ fun DeviceScreen(
                             )
                         }
                     }
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(Spacing.xs))
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GhostButton("刷新设备信息", { viewModel.refreshDeviceInfo() })
-                    GhostButton("隐私提示", { viewModel.setPanel(autojs6.mobile.studio.ui.StudioPanel.AGENT) })
                 }
             }
         }
 
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("MCP 工具", color = StudioColors.Text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Text("${filteredTools.size}", color = StudioColors.Muted, fontSize = 11.sp)
-            }
+            CardTitle(
+                stringResource(R.string.device_mcp_tools),
+                trailing = { Tag("${filteredTools.size}", StudioColors.Muted) },
+            )
         }
 
         if (state.mcp.connected && state.mcp.tools.isNotEmpty()) {
@@ -340,43 +348,28 @@ fun DeviceScreen(
                 StudioTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = "搜索工具名或描述…",
+                    placeholder = stringResource(R.string.device_search_tools),
                 )
             }
             if (state.mcp.tools.any { it.name.contains("proxy") || it.name.startsWith("get_proxy") }) {
-                item {
-                    Surface(
-                        color = StudioColors.Cyan.copy(alpha = 0.06f),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, StudioColors.Cyan.copy(alpha = 0.25f)),
-                    ) {
-                        Text(
-                            "检测到 ProxyPin 抓包工具：代理状态、流量、历史会话、重放、cURL/代码导出都可通过下方工具直接调用。",
-                            color = StudioColors.Cyan,
-                            fontSize = 10.sp,
-                            lineHeight = 15.sp,
-                            modifier = Modifier.padding(12.dp),
-                        )
-                    }
-                }
+                item { Callout(stringResource(R.string.device_proxypin), StudioColors.Cyan) }
             }
-            items(filteredTools) { tool ->
+            items(filteredTools, key = { "mcp:" + it.name }) { tool ->
                 ToolRow(tool) { onToolClick(tool) }
             }
         } else {
             item {
                 StudioCard {
-                    Text(
-                        if (state.mcp.connected) "Bridge 返回了 0 个工具。" else "连接 Bridge 后可发现 tools/list。连接和发现本身不会执行任何工具。",
-                        color = StudioColors.Muted,
-                        fontSize = 11.sp,
-                        lineHeight = 17.sp,
+                    EmptyState(
+                        title = "MCP",
+                        message = stringResource(if (state.mcp.connected) R.string.device_zero_tools else R.string.device_connect_hint),
+                        glyph = "◉",
                     )
                 }
             }
         }
 
-        item { Spacer(Modifier.height(10.dp)) }
+        item { Spacer(Modifier.height(Spacing.sm)) }
     }
 }
 
@@ -388,67 +381,49 @@ private fun NativeRow(
     action: @Composable () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(Modifier.weight(1f)) {
             StatusDot(ok, title)
-            Text(detail, color = StudioColors.Muted, fontSize = 9.sp)
+            Text(
+                detail,
+                color = StudioColors.Muted,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(start = 18.dp),
+            )
         }
         action()
     }
 }
 
 @Composable
-private fun PresetRow(preset: McpPresetUi, onConnect: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(preset.name, color = StudioColors.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text(
-                preset.endpoint,
-                color = StudioColors.Muted,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 9.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        GhostButton("连接", onConnect, color = StudioColors.Lime)
-    }
-}
-
-@Composable
 private fun ToolRow(tool: McpTool, onClick: () -> Unit) {
     Surface(
+        onClick = onClick,
         color = StudioColors.Panel,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(StudioRadius.md),
         border = BorderStroke(1.dp, StudioColors.Line),
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(Modifier.padding(Spacing.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     tool.name,
                     color = StudioColors.Lime,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
+                    style = StudioMono.code,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text("调用 ›", color = StudioColors.Muted, fontSize = 10.sp)
+                Text(stringResource(R.string.device_invoke), color = StudioColors.Muted, style = MaterialTheme.typography.labelMedium)
             }
             Text(
-                tool.description.ifBlank { "（无描述）" },
+                tool.description.ifBlank { stringResource(R.string.device_no_desc) },
                 color = StudioColors.Muted,
-                fontSize = 10.sp,
+                style = MaterialTheme.typography.bodySmall,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                lineHeight = 15.sp,
             )
         }
     }
