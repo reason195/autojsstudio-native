@@ -9,6 +9,8 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import autojs6.mobile.studio.core.record.RecordedEvent
+import java.util.concurrent.CopyOnWriteArrayList
 
 data class NodeSnapshot(
     val text: String,
@@ -47,7 +49,126 @@ class StudioAccessibilityService : AccessibilityService() {
         instance = this
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null || !recording) return
+        val recorded = event.toRecordedEvent() ?: return
+        recordedEvents += recorded
+        if (recordedEvents.size > MAX_RECORDED_EVENTS) {
+            recordedEvents.removeAt(0)
+        }
+    }
+
+    private fun AccessibilityEvent.toRecordedEvent(): RecordedEvent? = runCatching {
+        val pkg = packageName?.toString().orEmpty()
+        val now = System.currentTimeMillis()
+        when (eventType) {
+            AccessibilityEvent.TYPE_VIEW_CLICKED -> clickEvent(pkg, long = false, now)
+            AccessibilityEvent.TYPE_VIEW_LONG_CLICKED -> clickEvent(pkg, long = true, now)
+            AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
+                val text = text?.firstOrNull()?.toString().orEmpty()
+                if (text.isEmpty()) null else {
+                    val node = source ?: return@runCatching null
+                    val snapshot = runCatching { snapshot(node, 0) }.getOrNull()
+                    RecordedEvent(
+                        kind = RecordedEvent.SET_TEXT,
+                        packageName = pkg,
+                        text = text,
+                        description = snapshot?.description.orEmpty(),
+                        viewId = snapshot?.viewId.orEmpty(),
+                        className = snapshot?.className.orEmpty(),
+                        centerX = snapshot?.bounds?.let { (it.left + it.right) / 2 } ?: 0,
+                        centerY = snapshot?.bounds?.let { (it.top + it.bottom) / 2 } ?: 0,
+                        atMs = now,
+                    )
+                }
+            }
+            AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
+                val node = source ?: return@runCatching null
+                val rect = Rect()
+                runCatching { node.getBoundsInScreen(rect) }
+                val centerX = (rect.left + rect.right) / 2
+                val centerY = (rect.top + rect.bottom) / 2
+                if (centerX <= 0 || centerY <= 0) null else RecordedEvent(
+                    kind = RecordedEvent.SCROLL,
+                    packageName = pkg,
+                    className = node.className?.toString().orEmpty(),
+                    fromX = centerX, fromY = centerY + 300,
+                    toX = centerX, toY = centerY - 300,
+                    durationMs = 450,
+                    atMs = now,
+                )
+            }
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                if (pkg.isBlank()) null else if (isLauncherPackage(pkg)) RecordedEvent(
+                    kind = RecordedEvent.HOME,
+                    packageName = pkg,
+                    atMs = now,
+                ) else RecordedEvent(
+                    kind = RecordedEvent.WINDOW,
+                    packageName = pkg,
+                    atMs = now,
+                )
+            }
+            else -> null
+        }
+    }.getOrNull()
+
+    /** 系统桌面包名：窗口切到桌面时记为返回桌面，而不是普通窗口等待。 */
+    private fun isLauncherPackage(pkg: String): Boolean = pkg in LAUNCHER_PACKAGES
+    private fun AccessibilityEvent.clickEvent(pkg: String, long: Boolean, now: Long): RecordedEvent? {
+        val node = source ?: return null
+        val snapshot = runCatching { snapshot(node, 0) }.getOrNull() ?: return null
+        // Prefer the most informative ancestor (clickable row) when the source is a plain label.
+        var effective = snapshot
+        var current = runCatching { node.parent }.getOrNull()
+        var hops = 0
+        while (current != null && hops < 3) {
+            val parentSnapshot = runCatching { snapshot(current, 0) }.getOrNull() ?: break
+            if (parentSnapshot.clickable || parentSnapshot.longClickable) {
+                effective = parentSnapshot
+                break
+            }
+            if (effective.text.isBlank() && effective.description.isBlank() && effective.viewId.isBlank()) {
+                effective = parentSnapshot
+            }
+            current = runCatching { current.parent }.getOrNull()
+            hops++
+        }
+        val rect = effective.bounds
+        if (rect.width() <= 0 || rect.height() <= 0) return null
+        return RecordedEvent(
+            kind = if (long) RecordedEvent.LONG_CLICK else RecordedEvent.CLICK,
+            packageName = pkg.ifBlank { effective.packageName },
+            text = effective.text,
+            description = effective.description,
+            viewId = effective.viewId,
+            className = effective.className,
+            centerX = (rect.left + rect.right) / 2,
+            centerY = (rect.top + rect.bottom) / 2,
+            atMs = now,
+        )
+    }
+
+    /** 录制开关与缓冲（仅服务进程内；停止时由 UI 层读取并清空）。 */
+    @Volatile
+    var recording: Boolean = false
+        private set
+
+    private val recordedEvents = CopyOnWriteArrayList<RecordedEvent>()
+
+    fun startRecording() {
+        recordedEvents.clear()
+        recording = true
+    }
+
+    fun stopRecording(): List<RecordedEvent> {
+        recording = false
+        val out = recordedEvents.toList()
+        recordedEvents.clear()
+        return out
+    }
+
+    fun recordedCount(): Int = recordedEvents.size
 
     override fun onInterrupt() = Unit
 
@@ -356,6 +477,12 @@ class StudioAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val WALK_TIMEOUT_MS = 1_500L
+        private const val MAX_RECORDED_EVENTS = 2000
+        private val LAUNCHER_PACKAGES = setOf(
+            "com.android.launcher3", "com.google.android.apps.nexuslauncher",
+            "com.meizu.flyme.launcher", "com.miui.home", "com.huawei.android.launcher",
+            "com.oppo.launcher", "com.vivo.launcher",
+        )
 
         @Volatile
         var instance: StudioAccessibilityService? = null

@@ -107,6 +107,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             focusBlockId = p.focusBlockId,
             lastRewrite = a.lastRewrite,
             run = r,
+            recording = p.recording,
+            recordedCount = p.recordedCount,
+            lastRecording = p.lastRecording,
         )
     }.stateIn(scope, SharingStarted.Eagerly, StudioUiState(
         library = projects.current.library,
@@ -175,6 +178,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun copyBlock(path: BlockPath, index: Int) = projects.copyBlock(path, index)
     fun cutBlock(path: BlockPath, index: Int) = projects.cutBlock(path, index)
     fun pasteBlocks(path: BlockPath, atIndex: Int? = null) = projects.pasteBlocks(path, atIndex)
+    fun startRecording() = projects.startRecording()
+    fun stopRecording() = projects.stopRecording()
+    fun cancelRecording() = projects.cancelRecording()
+    fun undoLastRecording() = projects.undoLastRecording()
     fun updateBlockParams(path: BlockPath, index: Int, params: Map<String, JsonElement>) =
         projects.updateBlockParams(path, index, params)
     fun applyDiagnosticFix(diagnostic: Diagnostic) = projects.applyQuickFix(diagnostic)

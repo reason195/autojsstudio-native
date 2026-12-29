@@ -112,6 +112,8 @@ fun SectionHeader(
                 text = title,
                 style = MaterialTheme.typography.headlineSmall,
                 color = StudioColors.Text,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() },
             )
         }
@@ -241,6 +243,7 @@ fun GhostButton(
                 color = contentColor,
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -481,12 +484,12 @@ fun GlyphButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     color: Color = StudioColors.Muted,
+    buttonSize: androidx.compose.ui.unit.Dp = Spacing.touch,
 ) {
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier
-            .size(Spacing.touch)
+        modifier = modifier.size(buttonSize)
             .semantics { this.contentDescription = contentDescription; this.role = Role.Button },
         color = Color.Transparent,
         shape = CircleShape,

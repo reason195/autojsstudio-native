@@ -62,6 +62,7 @@ fun StudioSheet(
             Spacer(Modifier.height(Spacing.md))
             content()
             Spacer(Modifier.height(Spacing.xl))
+            Spacer(Modifier.height(Spacing.lg))
         }
     }
 }

@@ -16,6 +16,9 @@ import autojs6.mobile.studio.core.store.NewProjectKind
 import autojs6.mobile.studio.core.store.ProjectLibraryOps
 import autojs6.mobile.studio.core.store.ProjectLibraryState
 import autojs6.mobile.studio.core.store.ProjectSnapshot
+import autojs6.mobile.studio.core.record.RecordResult
+import autojs6.mobile.studio.core.record.RecorderConverter
+import autojs6.mobile.studio.native.accessibility.StudioAccessibilityService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -42,6 +45,12 @@ data class ProjectUiState(
     val copiedBlocks: List<Block> = emptyList(),
     /** 选中的积木 id：AI 改写只允许修改该积木子树。 */
     val focusBlockId: String? = null,
+    /** 操作录制是否进行中。 */
+    val recording: Boolean = false,
+    /** 已录制事件数（录制中展示）。 */
+    val recordedCount: Int = 0,
+    /** 最近一次录制转换结果摘要。 */
+    val lastRecording: RecordResult? = null,
 )
 
 class ProjectHolder(
@@ -93,6 +102,9 @@ class ProjectHolder(
             canRedo = redoStack.isNotEmpty(),
             copiedBlocks = base?.copiedBlocks ?: emptyList(),
             focusBlockId = focus,
+            recording = base?.recording ?: false,
+            recordedCount = base?.recordedCount ?: 0,
+            lastRecording = base?.lastRecording,
         )
     }
 
@@ -219,6 +231,54 @@ class ProjectHolder(
     }
 
     // --- blocks
+    // --- 操作录制
+    fun startRecording() {
+        val service = StudioAccessibilityService.instance
+        if (service == null) {
+            feedback.error("无障碍服务未启用，无法录制。请先在系统设置中启用无障碍控件服务。")
+            return
+        }
+        service.startRecording()
+        _state.update { it.copy(recording = true, recordedCount = 0, lastRecording = null) }
+        scope.launch {
+            while (_state.value.recording) {
+                kotlinx.coroutines.delay(800)
+                _state.update { it.copy(recordedCount = service.recordedCount()) }
+            }
+        }
+    }
+
+    fun stopRecording() {
+        val service = StudioAccessibilityService.instance
+        val events = service?.stopRecording().orEmpty()
+        val result = RecorderConverter.convert(events)
+        _state.update { it.copy(recording = false, recordedCount = events.size, lastRecording = result) }
+        if (result.blocks.isEmpty()) {
+            feedback.error("录制结束：没有可转换的操作（跳过 ${result.skipped} 个事件）。")
+            return
+        }
+        attempt({ BlockTreeOps.insertBlocks(current.project, BlockPath(), null, result.blocks) }) {
+            commit(it, "录制完成：已追加 ${result.total} 个积木（跳过 ${result.skipped} 个事件）")
+        }
+    }
+
+    fun undoLastRecording() {
+        if (!canUndo()) {
+            feedback.error("没有可撤销的录制。")
+            return
+        }
+        undo()
+        _state.update { it.copy(lastRecording = null) }
+    }
+
+    private fun canUndo(): Boolean = undoStack.isNotEmpty()
+
+    fun cancelRecording() {
+        StudioAccessibilityService.instance?.stopRecording()
+        _state.update { it.copy(recording = false, recordedCount = 0) }
+        feedback.notice("已取消录制，本次操作不会写入项目。")
+    }
+
     fun addBlock(path: BlockPath, type: BlockType, atIndex: Int?) =
         attempt({ BlockTreeOps.addBlock(current.project, path, type, atIndex) }) { commit(it.first, "已添加 ${type.wireName}") }
 

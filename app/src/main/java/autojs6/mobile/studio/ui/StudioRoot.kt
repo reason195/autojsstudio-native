@@ -17,11 +17,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +42,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import autojs6.mobile.studio.R
@@ -226,18 +229,18 @@ private fun TopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
-                    .background(StudioColors.Lime, RoundedCornerShape(11.dp)),
+                    .size(32.dp)
+                    .background(StudioColors.Lime, RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 Text("⌁", color = StudioColors.Bg, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(4.dp))
             Column {
                 Text(
                     "AUTOJS6",
@@ -254,18 +257,19 @@ private fun TopBar(
                     letterSpacing = 0.3.sp,
                 )
             }
-            Spacer(Modifier.weight(1f))
-            GlyphButton("↶", undoLabel, onUndo, enabled = canUndo, color = StudioColors.Cyan)
-            GlyphButton("↷", redoLabel, onRedo, enabled = canRedo, color = StudioColors.Cyan)
+            Spacer(Modifier.width(4.dp))
+            GlyphButton("↶", undoLabel, onUndo, enabled = canUndo, color = StudioColors.Cyan, buttonSize = 24.dp)
+            GlyphButton("↷", redoLabel, onRedo, enabled = canRedo, color = StudioColors.Cyan, buttonSize = 24.dp)
             Surface(
                 color = StudioColors.Panel2,
                 shape = RoundedCornerShape(10.dp),
                 border = BorderStroke(1.dp, StudioColors.Line),
                 modifier = Modifier
-                    .width(110.dp)
+                    .weight(1f, fill = false)
+                    .widthIn(min = 96.dp, max = 148.dp)
                     .clickable(onClick = onOpenProjects),
             ) {
-                Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 5.dp)) {
                     Text(
                         stringResource(R.string.projects_current),
                         color = StudioColors.Muted,
@@ -291,6 +295,10 @@ private fun TopBar(
 @Composable
 private fun Banner(message: String, color: Color, onDismiss: () -> Unit) {
     val closeLabel = stringResource(R.string.action_close)
+    LaunchedEffect(message) {
+        delay(4500)
+        onDismiss()
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()

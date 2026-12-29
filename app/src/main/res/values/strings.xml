@@ -233,6 +233,7 @@
     <string name="agent_running">执行中…</string>
     <string name="agent_start">开始执行</string>
     <string name="agent_stop">停止</string>
+    <string name="inspector_source_label">读取来源</string>
     <string name="agent_clear">清空</string>
     <string name="agent_no_ai">尚未配置 AI 服务；请先在顶部“AI”设置中添加模型。</string>
     <string name="agent_merged">已合并 %1$d 个远程 MCP 工具与%2$s的无障碍原生工具。</string>
@@ -243,8 +244,8 @@
     <string name="agent_logs_title">工具调用日志</string>
     <string name="agent_args">参数 %1$s</string>
     <string name="diag_eyebrow">03 / 诊断</string>
-    <string name="diag_title">静态检查，不冒充真机</string>
-    <string name="diag_right">Acorn 级 AST 已退役；Kotlin 版为有边界文本/控制流规则</string>
+    <string name="diag_title">静态检查</string>
+    <string name="diag_right">不冒充真机</string>
     <string name="diag_total">总条目</string>
     <string name="diag_plugins_available">插件可用</string>
     <string name="diag_scope_hint">这里只报告能从生成文本中证明的问题：const 重赋值、无 break 的恒真循环、插件缺失、截图未回收、eval/new Function。它不等同于 Rhino AST、类型检查或设备运行结果。</string>
@@ -314,6 +315,13 @@
     <string name="blocks_add_group_linear">基础操作</string>
     <string name="blocks_add_group_control">控制流</string>
     <string name="blocks_add_empty">没有匹配的积木</string>
+
+    <!-- 操作录制 -->
+    <string name="blocks_record_start">录制操作</string>
+    <string name="blocks_record_cancel">取消录制</string>
+    <string name="blocks_record_undo">撤销录制</string>
+    <string name="blocks_record_stop">停止并生成 (%1$d)</string>
+    <string name="blocks_record_hint">正在录制：已捕获 %1$d 个操作。切换到目标应用进行点击/输入/滚动，回到本应用后点“停止并生成”追加为积木。录制期间请勿操作本应用的编辑界面。</string>
 
     <!-- Diagnostics -->
     <string name="diag_locate">定位积木</string>

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -231,7 +232,22 @@ private fun DeviceContent(
                     }
                 }
                 DividerLine(Modifier.padding(vertical = Spacing.sm))
-                KeyValueRow(stringResource(R.string.device_saf), state.native.safFolder ?: stringResource(R.string.device_saf_none))
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.device_saf),
+                        color = StudioColors.Muted,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        state.native.safFolder ?: stringResource(R.string.device_saf_none),
+                        color = if (state.native.safFolder != null) StudioColors.Cyan else StudioColors.Muted,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 180.dp),
+                    )
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     GhostButton(stringResource(R.string.device_pick_folder), onPickSaf, color = StudioColors.Lime, modifier = Modifier.weight(1f))
                     OverflowMenu(
@@ -473,7 +489,8 @@ private fun NativeRow(
                 modifier = Modifier.padding(start = 18.dp),
             )
         }
-        action()
+        Spacer(Modifier.width(Spacing.sm))
+        Box(modifier = Modifier.widthIn(min = 96.dp), contentAlignment = Alignment.CenterEnd) { action() }
     }
 }
 

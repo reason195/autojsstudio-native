@@ -143,11 +143,45 @@ fun BlocksScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PrimaryButton(stringResource(R.string.blocks_add), { addTarget = BlockPath() }, modifier = Modifier.weight(1f))
+            if (state.recording) {
+                GhostButton(
+                    stringResource(R.string.blocks_record_stop, state.recordedCount),
+                    viewModel::stopRecording,
+                    color = StudioColors.Red,
+                )
+                GhostButton(
+                    stringResource(R.string.blocks_record_cancel),
+                    viewModel::cancelRecording,
+                    color = StudioColors.Muted,
+                )
+            } else {
+                GhostButton(
+                    stringResource(R.string.blocks_record_start),
+                    viewModel::startRecording,
+                    color = StudioColors.Cyan,
+                )
+            }
+            if (state.lastRecording != null && state.canUndo) {
+                GhostButton(
+                    stringResource(R.string.blocks_record_undo),
+                    viewModel::undoLastRecording,
+                    color = StudioColors.Orange,
+                )
+            }
             if (state.copiedBlocks.isNotEmpty()) {
                 GhostButton(
                     stringResource(R.string.blocks_paste),
                     { viewModel.pasteBlocks(BlockPath(), null) },
                     color = StudioColors.Cyan,
+                )
+            }
+        }
+        if (state.recording) {
+            StudioCard {
+                Text(
+                    stringResource(R.string.blocks_record_hint, state.recordedCount),
+                    color = StudioColors.Red,
+                    style = MaterialTheme.typography.bodyMedium,
                 )
             }
         }

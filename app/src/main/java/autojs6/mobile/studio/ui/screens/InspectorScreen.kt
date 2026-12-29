@@ -111,7 +111,7 @@ fun InspectorScreen(
         item(key = "source") {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 StudioDropdown(
-                    label = stringResource(R.string.inspector_title),
+                    label = stringResource(R.string.inspector_source_label),
                     options = listOf(InspectorSource.MCP, InspectorSource.NATIVE),
                     selected = source,
                     onSelect = { source = it },

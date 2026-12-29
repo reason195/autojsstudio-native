@@ -13,6 +13,7 @@ import autojs6.mobile.studio.core.store.ProjectLibraryOps
 import autojs6.mobile.studio.core.store.ProjectLibraryState
 import autojs6.mobile.studio.ui.state.AiRewriteInfo
 import autojs6.mobile.studio.ui.state.RunUiState
+import autojs6.mobile.studio.core.record.RecordResult
 
 enum class StudioPanel { WRITE, BLOCKS, DIAGNOSE, DEVICE }
 
@@ -85,4 +86,7 @@ data class StudioUiState(
     val focusBlockId: String? = null,
     val lastRewrite: AiRewriteInfo? = null,
     val run: RunUiState = RunUiState(),
+    val recording: Boolean = false,
+    val recordedCount: Int = 0,
+    val lastRecording: RecordResult? = null,
 )
