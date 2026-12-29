@@ -9,20 +9,29 @@ import autojs6.mobile.studio.core.ai.AiProviderKind
 import autojs6.mobile.studio.core.ai.AiServiceIndex
 import autojs6.mobile.studio.core.block.BlockPath
 import autojs6.mobile.studio.core.mcp.McpTool
+import autojs6.mobile.studio.core.model.Block
 import autojs6.mobile.studio.core.model.BlockType
+import autojs6.mobile.studio.core.model.Diagnostic
 import autojs6.mobile.studio.core.model.Project
+import autojs6.mobile.studio.core.model.ProjectTemplates
 import autojs6.mobile.studio.core.store.NewProjectKind
+import autojs6.mobile.studio.core.store.ProjectSnapshot
 import autojs6.mobile.studio.native.saf.SafEntry
 import autojs6.mobile.studio.ui.state.AgentHolder
 import autojs6.mobile.studio.ui.state.AiHolder
+import autojs6.mobile.studio.ui.state.AiUiState
 import autojs6.mobile.studio.ui.state.DeviceHolder
 import autojs6.mobile.studio.ui.state.FeedbackHolder
+import autojs6.mobile.studio.ui.state.FeedbackState
 import autojs6.mobile.studio.ui.state.InspectorHolder
 import autojs6.mobile.studio.core.inspector.InspectorNode
 import autojs6.mobile.studio.core.inspector.InspectorSource
-import autojs6.mobile.studio.core.model.Block
+import autojs6.mobile.studio.ui.state.McpFeatureState
 import autojs6.mobile.studio.ui.state.McpHolder
 import autojs6.mobile.studio.ui.state.ProjectHolder
+import autojs6.mobile.studio.ui.state.ProjectUiState
+import autojs6.mobile.studio.ui.state.RunHolder
+import autojs6.mobile.studio.ui.state.RunUiState
 import autojs6.mobile.studio.ui.state.StudioEffect
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -38,8 +47,6 @@ import kotlinx.serialization.json.JsonObject
 
 /**
  * 根 ViewModel：组合各功能持有者（ui.state 包）并对外暴露单一不可变 [StudioUiState]。
- * 公开方法签名与拆分前保持一致，screens/dialogs 无需修改；新代码可直接使用
- * [projects] / [ai] / [mcp] / [agent] / [device] 的细粒度 StateFlow。
  */
 class StudioViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -54,6 +61,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     val ai = AiHolder(scope, container, feedback, projects)
     val agent = AgentHolder(scope, container, feedback, mcp)
     val device = DeviceHolder(scope, application, container, feedback, projects)
+    val run = RunHolder(scope, feedback, projects, { mcp }, device)
     val inspector = InspectorHolder(application, scope, container, feedback, projects, mcp)
 
     private val panel = MutableStateFlow(StudioPanel.WRITE)
@@ -63,21 +71,22 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     val effects: Flow<StudioEffect> = _effects.receiveAsFlow()
 
     val state: StateFlow<StudioUiState> = combine(
-        projects.state, ai.state, mcp.state, agent.state, device.state, feedback.state, panel,
+        projects.state, ai.state, mcp.state, agent.state, device.state, feedback.state, panel, run.state,
     ) { values ->
-        @Suppress("UNCHECKED_CAST")
-        val p = values[0] as autojs6.mobile.studio.ui.state.ProjectUiState
-        val a = values[1] as autojs6.mobile.studio.ui.state.AiUiState
-        val m = values[2] as autojs6.mobile.studio.ui.state.McpFeatureState
+        val p = values[0] as ProjectUiState
+        val a = values[1] as AiUiState
+        val m = values[2] as McpFeatureState
         val g = values[3] as AgentUiState
         val d = values[4] as NativeStatus
-        val f = values[5] as autojs6.mobile.studio.ui.state.FeedbackState
+        val f = values[5] as FeedbackState
+        val r = values[7] as RunUiState
         StudioUiState(
             library = p.library,
             project = p.project,
             panel = values[6] as StudioPanel,
             prompt = a.prompt,
             code = p.code,
+            lineBlocks = p.lineBlocks,
             diagnostics = p.diagnostics,
             plugins = m.plugins,
             deviceSummary = m.deviceSummary,
@@ -92,11 +101,18 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             native = d,
             hasBackup = p.hasBackup,
             devMcpPresets = m.devPresets,
+            canUndo = p.canUndo,
+            canRedo = p.canRedo,
+            copiedBlocks = p.copiedBlocks,
+            focusBlockId = p.focusBlockId,
+            lastRewrite = a.lastRewrite,
+            run = r,
         )
     }.stateIn(scope, SharingStarted.Eagerly, StudioUiState(
         library = projects.current.library,
         project = projects.current.project,
         code = projects.current.code,
+        lineBlocks = projects.current.lineBlocks,
         diagnostics = projects.current.diagnostics,
     ))
 
@@ -137,24 +153,48 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     // ---------------------------------------------------------- projects
     fun newProject(kind: NewProjectKind, name: String? = null) = projects.newProject(kind, name)
+    fun newProjectFromTemplate(templateId: String) {
+        val template = ProjectTemplates.byId(templateId)
+        if (template == null) feedback.error("找不到模板：$templateId") else projects.createFromTemplate(template)
+    }
+    fun importProjectJson(text: String) = projects.importProjectJson(text)
     fun switchProject(projectId: String) = projects.switch(projectId)
     fun renameProject(projectId: String, name: String) = projects.rename(projectId, name)
     fun duplicateProject(projectId: String) = projects.duplicate(projectId)
     fun deleteProject(projectId: String) = projects.delete(projectId)
     fun restoreBackup() = projects.restoreBackup()
+    fun restoreProjectSnapshot(projectId: String, snapshot: ProjectSnapshot) =
+        projects.restoreSnapshot(projectId, snapshot)
 
     // ------------------------------------------------------------ blocks
     fun addBlock(path: BlockPath, type: BlockType, atIndex: Int? = null) = projects.addBlock(path, type, atIndex)
     fun duplicateBlock(path: BlockPath, index: Int) = projects.duplicateBlock(path, index)
     fun deleteBlock(path: BlockPath, index: Int) = projects.deleteBlock(path, index)
     fun moveBlock(path: BlockPath, index: Int, delta: Int) = projects.moveBlock(path, index, delta)
+    fun moveBlockTo(path: BlockPath, fromIndex: Int, toIndex: Int) = projects.moveBlockTo(path, fromIndex, toIndex)
+    fun copyBlock(path: BlockPath, index: Int) = projects.copyBlock(path, index)
+    fun cutBlock(path: BlockPath, index: Int) = projects.cutBlock(path, index)
+    fun pasteBlocks(path: BlockPath, atIndex: Int? = null) = projects.pasteBlocks(path, atIndex)
     fun updateBlockParams(path: BlockPath, index: Int, params: Map<String, JsonElement>) =
         projects.updateBlockParams(path, index, params)
+    fun applyDiagnosticFix(diagnostic: Diagnostic) = projects.applyQuickFix(diagnostic)
+
+    // ------------------------------------------------------- undo / redo
+    fun undoEdit() = projects.undo()
+    fun redoEdit() = projects.redo()
+    fun undoAiRewrite() = projects.undo()
+    fun dismissUndo() = projects.dismissUndo()
+
+    // ----------------------------------------------------------------- run
+    fun runScript() = run.runScript()
+    fun clearRunResult() = run.clear()
 
     // ---------------------------------------------------------------- AI
     fun rewriteWithAi() = ai.rewrite()
-    fun undoAiRewrite() = projects.undo()
-    fun dismissUndo() = projects.dismissUndo()
+    fun fixDiagnosticsWithAi() = ai.fixDiagnostics()
+    fun clearRewriteInfo() = ai.clearRewriteInfo()
+    fun setBlockAiFocus(blockId: String?) = projects.setAiFocus(blockId)
+    fun clearAiFocus() = projects.setAiFocus(null)
     fun saveAiProfile(
         existingId: String?, name: String, provider: AiProviderKind,
         baseUrl: String, model: String, apiKey: String, clearStoredKey: Boolean,

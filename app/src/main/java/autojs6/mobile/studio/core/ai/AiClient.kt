@@ -40,10 +40,16 @@ class AiClient(
 
     data class RewriteOutcome(val project: Project, val summary: String, val model: String)
 
+    /** 上一轮改写的请求与摘要，作为多轮追问的上下文。 */
+    data class RewriteTurn(val request: String, val summary: String)
+
     suspend fun rewrite(
         credentials: AiServiceCredentials,
         prompt: String,
         project: Project,
+        focusBlockId: String? = null,
+        history: List<RewriteTurn> = emptyList(),
+        notes: String? = null,
     ): RewriteOutcome = withContext(Dispatchers.IO) {
         val cleanPrompt = prompt.trim()
         if (cleanPrompt.isEmpty()) throw IllegalArgumentException("请先描述要改写的流程。")
@@ -56,6 +62,26 @@ class AiClient(
 
         val userContent = buildJsonObject {
             put("request", cleanPrompt)
+            if (!focusBlockId.isNullOrBlank()) {
+                put("focusBlockId", focusBlockId)
+                put(
+                    "focusInstruction",
+                    "只修改 focusBlockId 对应的积木子树；输出完整项目，但其它积木（id、参数、顺序）必须保持不变。",
+                )
+            }
+            if (history.isNotEmpty()) {
+                put("history", buildJsonArray {
+                    history.forEach { turn ->
+                        add(buildJsonObject {
+                            put("request", turn.request)
+                            put("summary", turn.summary)
+                        })
+                    }
+                })
+            }
+            if (!notes.isNullOrBlank()) {
+                put("notes", notes.take(4_000))
+            }
             put("currentProject", json.parseToJsonElement(projectJson))
             put("outputContract", buildJsonObject {
                 put("id", "preserve")

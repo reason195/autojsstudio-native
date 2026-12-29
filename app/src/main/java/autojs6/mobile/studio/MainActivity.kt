@@ -16,6 +16,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -26,6 +27,9 @@ import autojs6.mobile.studio.ui.StudioRoot
 import autojs6.mobile.studio.ui.StudioViewModel
 import autojs6.mobile.studio.ui.state.StudioEffect
 import autojs6.mobile.studio.ui.theme.StudioTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
@@ -52,6 +56,44 @@ class MainActivity : ComponentActivity() {
                 ActivityResultContracts.OpenDocumentTree(),
             ) { uri ->
                 uri?.let(viewModel::attachSaf)
+            }
+
+            val composeScope = rememberCoroutineScope()
+            val importLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.OpenDocument(),
+            ) { uri ->
+                if (uri != null) {
+                    composeScope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val resolver = context.contentResolver
+                                val reader = resolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)
+                                    ?: throw IllegalStateException("无法读取所选文件。")
+                                reader.use { input ->
+                                    val buffer = CharArray(8192)
+                                    val out = StringBuilder()
+                                    var total = 0
+                                    while (true) {
+                                        val read = input.read(buffer)
+                                        if (read < 0) break
+                                        total += read
+                                        if (total > 2_000_000) {
+                                            throw IllegalArgumentException("导入文件过大（超过 2 MB）。")
+                                        }
+                                        out.append(buffer, 0, read)
+                                    }
+                                    out.toString()
+                                }
+                            }
+                        }
+                        result.onSuccess(viewModel::importProjectJson)
+                            .onFailure { error ->
+                                viewModel.reportError(
+                                    IllegalStateException("导入失败：${error.message ?: "读取文件失败"}", error),
+                                )
+                            }
+                    }
+                }
             }
 
             val notificationLauncher = rememberLauncherForActivityResult(
@@ -115,6 +157,9 @@ class MainActivity : ComponentActivity() {
                     onPickSaf = { safLauncher.launch(null) },
                     onOpenAccessibility = openAccessibility,
                     onOpenOverlayPermission = openOverlay,
+                    onImportJson = {
+                        importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                    },
                 )
             }
         }

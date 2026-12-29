@@ -44,26 +44,52 @@ object CodeGen {
     private const val DEFAULT_GUARD_INTERVAL_MS = 500.0
     private const val MIN_GUARD_INTERVAL_MS = 100.0
 
-    fun generateCode(project: Project): String = buildString {
-        appendLine("\"use strict\";")
-        appendLine()
-        appendLine("// Generated for AutoJs6 ${oneLine(project.targetVersion)} / ${oneLine(project.runtime)}")
-        appendLine("// Project: ${oneLine(project.name)}")
-        appendLine("// Verify optional plugin availability on the target device before running.")
-        appendLine()
-        appendLine("async function main() {")
-        nested(project.root).forEach { appendLine(it) }
-        appendLine("}")
-        appendLine()
+    /** Generated source plus the owning block id of every line (null for boilerplate). */
+    data class GeneratedCode(val code: String, val lineBlocks: List<String?>) {
+        /** 1-based line number -> block id, searching a few neighbouring lines. */
+        fun blockIdAt(line: Int?): String? {
+            if (line == null) return null
+            val index = line - 1
+            if (index in lineBlocks.indices && lineBlocks[index] != null) return lineBlocks[index]
+            for (delta in 1..6) {
+                val before = index - delta
+                if (before in lineBlocks.indices && lineBlocks[before] != null) return lineBlocks[before]
+                val after = index + delta
+                if (after in lineBlocks.indices && lineBlocks[after] != null) return lineBlocks[after]
+            }
+            return null
+        }
+    }
+
+    private data class Line(val text: String, val owner: String? = null)
+
+    fun generateCode(project: Project): String = generate(project).code
+
+    fun generate(project: Project): GeneratedCode {
+        val lines = mutableListOf<Line>()
+        lines += Line("\"use strict\";")
+        lines += Line("")
+        lines += Line("// Generated for AutoJs6 ${oneLine(project.targetVersion)} / ${oneLine(project.runtime)}")
+        lines += Line("// Project: ${oneLine(project.name)}")
+        lines += Line("// Verify optional plugin availability on the target device before running.")
+        lines += Line("")
+        lines += Line("async function main() {")
+        lines += nested(project.root)
+        lines += Line("}")
+        lines += Line("")
         project.modules.forEach { module ->
             val name = ident(module.name, "module")
             val params = module.params.orEmpty().joinToString(", ") { ident(it, "arg") }
-            appendLine("function $name($params) {")
-            nested(module.blocks).forEach { appendLine(it) }
-            appendLine("}")
-            appendLine()
+            lines += Line("function $name($params) {")
+            lines += nested(module.blocks)
+            lines += Line("}")
+            lines += Line("")
         }
-        appendLine("main().catch((error) => console.error(error));")
+        lines += Line("main().catch((error) => console.error(error));")
+        return GeneratedCode(
+            code = lines.joinToString("\n") { it.text } + "\n",
+            lineBlocks = lines.map { it.owner },
+        )
     }
 
     // ---- helpers ----
@@ -92,8 +118,8 @@ object CodeGen {
 
     private fun indent(line: String): String = if (line.isEmpty()) line else INDENT + line
 
-    private fun nested(blocks: List<Block>?): List<String> =
-        blocks.orEmpty().flatMap { renderLines(it) }.map(::indent)
+    private fun nested(blocks: List<Block>?): List<Line> =
+        blocks.orEmpty().flatMap { renderBlock(it) }.map { it.copy(text = indent(it.text)) }
 
     /** Selector priority: id > desc > text > className(+depth/indexInParent) > default text. */
     private fun Block.selector(): String {
@@ -119,27 +145,31 @@ object CodeGen {
     private fun Block.findTimeout(): String =
         formatNumber(number("timeout", DEFAULT_FIND_TIMEOUT_MS).coerceAtLeast(0.0))
 
-    private fun renderLines(block: Block): List<String> {
-        val id = ident(block.id, "block")
-        return when (block.type) {
-            BlockType.WAIT_FOR_ACCESSIBILITY -> listOf("auto.waitFor();")
+    private fun renderBlock(block: Block): List<Line> =
+        renderLines(block).map { if (it.owner == null) it.copy(owner = block.id) else it }
 
-            BlockType.SLEEP -> listOf("sleep(${formatNumber(block.number("ms", DEFAULT_SLEEP_MS).coerceAtLeast(0.0))});")
+    private fun renderLines(block: Block): List<Line> {
+        val id = ident(block.id, "block")
+        fun lines(vararg text: String): List<Line> = text.map { Line(it) }
+        return when (block.type) {
+            BlockType.WAIT_FOR_ACCESSIBILITY -> lines("auto.waitFor();")
+
+            BlockType.SLEEP -> lines("sleep(${formatNumber(block.number("ms", DEFAULT_SLEEP_MS).coerceAtLeast(0.0))});")
 
             BlockType.KEEP_AWAKE ->
-                listOf("device.keepAwake(${formatNumber(block.number("ms", DEFAULT_KEEP_AWAKE_MS).coerceAtLeast(1.0))});")
+                lines("device.keepAwake(${formatNumber(block.number("ms", DEFAULT_KEEP_AWAKE_MS).coerceAtLeast(1.0))});")
 
-            BlockType.BACK -> listOf("back();")
+            BlockType.BACK -> lines("back();")
 
-            BlockType.HOME -> listOf("home();")
+            BlockType.HOME -> lines("home();")
 
             BlockType.INTENT ->
-                listOf("app.startActivity({ action: \"VIEW\", data: ${quote(block.stringParam("url"))} });")
+                lines("app.startActivity({ action: \"VIEW\", data: ${quote(block.stringParam("url"))} });")
 
             BlockType.CLICK_SELECTOR -> {
                 val selector = block.selector()
                 val timeout = block.findTimeout()
-                listOf(
+                lines(
                     "const node_$id = $selector.findOne($timeout);",
                     "if (node_$id) {",
                     "  if (node_$id.clickable()) {",
@@ -154,13 +184,13 @@ object CodeGen {
                 )
             }
 
-            BlockType.SWIPE -> listOf(
+            BlockType.SWIPE -> lines(
                 "swipe(${block.num("x1", 500.0)}, ${block.num("y1", 1500.0)}, ${block.num("x2", 500.0)}, ${block.num("y2", 600.0)}, ${block.num("duration", 450.0)});",
             )
 
             BlockType.OCR -> {
                 val engine = block.stringParam("engine", DEFAULT_OCR_ENGINE).takeIf { it in OCR_ENGINES } ?: DEFAULT_OCR_ENGINE
-                listOf(
+                lines(
                     "const image_$id = images.captureScreen();",
                     "try {",
                     "  const text_$id = ocr.$engine.recognizeText(image_$id);",
@@ -171,7 +201,7 @@ object CodeGen {
                 )
             }
 
-            BlockType.FIND_COLOR -> listOf(
+            BlockType.FIND_COLOR -> lines(
                 "const image_$id = images.captureScreen();",
                 "try {",
                 "  const point_$id = images.findColor(image_$id, ${quote(block.expr("color", DEFAULT_COLOR))}, { region: [${block.num("x", 0.0)}, ${block.num("y", 0.0)}, ${block.num("width", 500.0)}, ${block.num("height", 500.0)}] });",
@@ -181,7 +211,7 @@ object CodeGen {
                 "}",
             )
 
-            BlockType.FIND_MULTI_COLORS -> listOf(
+            BlockType.FIND_MULTI_COLORS -> lines(
                 "const image_$id = images.captureScreen();",
                 "try {",
                 "  const point_$id = images.findMultiColors(image_$id, ${quote(block.expr("color", DEFAULT_COLOR))}, [[${block.num("dx", 8.0)}, ${block.num("dy", 8.0)}, ${quote(block.expr("extraColor", "#FFFFFF"))}]], { region: [0, 0, device.width, device.height] });",
@@ -191,12 +221,12 @@ object CodeGen {
                 "}",
             )
 
-            BlockType.BARCODE_DETECT_ALL -> listOf(
+            BlockType.BARCODE_DETECT_ALL -> lines(
                 "const codes_$id = barcode.detectAll();",
                 "codes_$id.forEach((code) => console.log(code.getRawValue()));",
             )
 
-            BlockType.YOLO_DETECT -> listOf(
+            BlockType.YOLO_DETECT -> lines(
                 "// YOLO 需要已启用的 Provider、模型目录与匹配的 AutoJs6 版本。",
                 "const detector_$id = yolo.load(${quote(block.expr("modelDir", "./models/yolo11n"))}, { component: ${quote(block.expr("component", "package/.ProviderService"))}, device: \"cpu\" });",
                 "try {",
@@ -213,65 +243,65 @@ object CodeGen {
             )
 
             BlockType.IF -> buildList {
-                add("if (${block.expr("condition", "true")}) {")
+                add(Line("if (${block.expr("condition", "true")}) {"))
                 addAll(nested(block.body))
                 if (!block.elseBlocks.isNullOrEmpty()) {
-                    add("} else {")
+                    add(Line("} else {"))
                     addAll(nested(block.elseBlocks))
                 }
-                add("}")
+                add(Line("}"))
             }
 
             BlockType.FOR_OF -> buildList {
                 val item = ident(block.stringParam("item", "item"), "item")
-                add("for (const $item of ${block.expr("list", "[]")}) {")
+                add(Line("for (const $item of ${block.expr("list", "[]")}) {"))
                 addAll(nested(block.body))
-                add("}")
+                add(Line("}"))
             }
 
             BlockType.WHILE_GUARD -> buildList {
                 val max = block.number("max", DEFAULT_GUARD_MAX).coerceIn(GUARD_MAX_LOWER, GUARD_MAX_UPPER)
                 val interval = block.number("interval", DEFAULT_GUARD_INTERVAL_MS).coerceAtLeast(MIN_GUARD_INTERVAL_MS)
-                add("for (let guard_$id = 0; guard_$id < ${formatNumber(max)} && (${block.expr("condition", "false")}); guard_$id += 1) {")
+                add(Line("for (let guard_$id = 0; guard_$id < ${formatNumber(max)} && (${block.expr("condition", "false")}); guard_$id += 1) {"))
                 addAll(nested(block.body))
-                add(indent("sleep(${formatNumber(interval)});"))
-                add("}")
+                add(Line(indent("sleep(${formatNumber(interval)});")))
+                add(Line("}"))
             }
 
             BlockType.TRY_CATCH -> buildList {
                 val error = ident(block.stringParam("error", "error"), "error")
-                add("try {")
+                add(Line("try {"))
                 addAll(nested(block.body))
-                add("} catch ($error) {")
+                add(Line("} catch ($error) {"))
                 addAll(nested(block.catchBlocks))
-                add("}")
+                add(Line("}"))
             }
 
             BlockType.FLOW -> {
                 val timeout = block.number("timeout", DEFAULT_FLOW_TIMEOUT_MS).coerceAtLeast(MIN_FLOW_TIMEOUT_MS)
-                listOf(
+                lines(
                     "flow.wait(${quote(block.expr("selector", DEFAULT_SELECTOR_TEXT))}, ${formatNumber(timeout)}).click().catch((error) => console.warn(error.message));",
                 )
             }
 
-            BlockType.MAIL_SEND -> listOf(
+            BlockType.MAIL_SEND -> lines(
                 "// 需安装并配置 3-Stamp Mail 插件；请按已启用插件文档补全账户。",
                 "mail.send(${quote(block.stringParam("to"))}, ${quote(block.expr("subject", "AutoJs6"))}, ${quote(block.expr("body", "运行完成"))});",
             )
 
-            BlockType.LONG_CLICK_SELECTOR -> listOf(
+            BlockType.LONG_CLICK_SELECTOR -> lines(
                 "const node_$id = ${block.selector()}.findOne(${block.findTimeout()});",
                 "if (node_$id) node_$id.longClick();",
             )
 
-            BlockType.SET_TEXT_SELECTOR -> listOf(
+            BlockType.SET_TEXT_SELECTOR -> lines(
                 "const node_$id = ${block.selector()}.findOne(${block.findTimeout()});",
                 "if (node_$id) node_$id.setText(${quote(block.stringParam("input"))});",
             )
 
             BlockType.WAIT_FOR_SELECTOR -> {
                 val selector = block.selector()
-                listOf(
+                lines(
                     "if (!$selector.findOne(${block.findTimeout()})) {",
                     "  throw new Error(${quote("等待控件超时：$selector")});",
                     "}",
@@ -282,12 +312,12 @@ object CodeGen {
                 val x = formatNumber(block.number("x", 0.0).coerceAtLeast(0.0))
                 val y = formatNumber(block.number("y", 0.0).coerceAtLeast(0.0))
                 val press = block.number("longPressMs", 0.0)
-                listOf(if (press > 0) "press($x, $y, ${formatNumber(press)});" else "click($x, $y);")
+                lines(if (press > 0) "press($x, $y, ${formatNumber(press)});" else "click($x, $y);")
             }
 
             BlockType.RAW_JS -> {
                 val code = block.stringParam("code")
-                if (code.isBlank()) emptyList() else code.lines().map { it.trimEnd() }
+                if (code.isBlank()) emptyList() else code.lines().map { Line(it.trimEnd()) }
             }
         }
     }

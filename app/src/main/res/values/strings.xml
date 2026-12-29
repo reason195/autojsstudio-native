@@ -257,4 +257,93 @@
     <string name="plugin_missing">缺失</string>
     <string name="plugin_unknown">未知</string>
     <string name="blocks_add_hint">仅列出可编辑类型；视觉/插件积木保持只读，避免静默丢参数。</string>
+
+    <!-- Shell / tabs -->
+    <string name="tab_write">编写</string>
+    <string name="tab_blocks">积木</string>
+    <string name="tab_diagnose">诊断</string>
+    <string name="tab_device">设备</string>
+    <string name="action_redo">重做</string>
+    <string name="action_copy">复制</string>
+    <string name="action_cut">剪切</string>
+    <string name="action_paste">粘贴</string>
+    <string name="action_close">关闭</string>
+    <string name="action_done">完成</string>
+
+    <!-- Run on device -->
+    <string name="run_button">在设备上运行并回传日志</string>
+    <string name="run_running">正在设备上运行…</string>
+    <string name="run_output_title">运行结果</string>
+    <string name="run_clear">清除结果</string>
+    <string name="run_saved_only">仅保存（未执行）</string>
+    <string name="run_tool_label">工具：%1$s</string>
+    <string name="run_error_label">运行失败</string>
+    <string name="run_placeholder_hint">未发现 MCP 运行脚本工具时会改为保存到 SAF 工作区并提示手动运行。</string>
+
+    <!-- Write screen -->
+    <string name="write_ai_focus">只改写选中积木：%1$s</string>
+    <string name="write_clear_focus">取消选中</string>
+    <string name="write_ai_fix_diag">让 AI 修复诊断错误</string>
+    <string name="write_ai_last_title">上次 AI 改写</string>
+    <string name="write_ai_diff">新增 %1$d · 修改 %2$d · 删除 %3$d</string>
+    <string name="write_open_code">查看完整代码</string>
+    <string name="write_check_title">开始前检查</string>
+    <string name="write_check_caption">%1$d/%2$d 项已就绪</string>
+    <string name="write_check_a11y">无障碍控件服务</string>
+    <string name="write_check_projection">屏幕捕获</string>
+    <string name="write_check_overlay">悬浮窗权限</string>
+    <string name="write_check_notif">通知权限</string>
+    <string name="write_check_saf">SAF 工作区</string>
+    <string name="write_check_ready">已就绪</string>
+    <string name="write_check_missing">未授权</string>
+    <string name="write_check_fix">去设置</string>
+    <string name="write_check_note">应用不会自动申请这些权限；点击“去设置”或“授权”手动完成。</string>
+
+    <!-- Blocks screen -->
+    <string name="blocks_cut">剪切</string>
+    <string name="blocks_paste">粘贴</string>
+    <string name="blocks_paste_here">粘贴到此处</string>
+    <string name="blocks_drag_hint">长按积木并上下拖动可调整顺序</string>
+    <string name="blocks_preview_title">积木代码预览</string>
+    <string name="blocks_preview_full">打开完整代码</string>
+    <string name="blocks_ai_rewrite">让 AI 只改写此积木</string>
+    <string name="blocks_ai_focus">AI 选中</string>
+    <string name="blocks_ai_focus_clear">取消 AI 选中</string>
+    <string name="blocks_add_search">搜索积木名称或说明…</string>
+    <string name="blocks_add_group_recent">最近使用</string>
+    <string name="blocks_add_group_linear">基础操作</string>
+    <string name="blocks_add_group_control">控制流</string>
+    <string name="blocks_add_empty">没有匹配的积木</string>
+
+    <!-- Diagnostics -->
+    <string name="diag_locate">定位积木</string>
+    <string name="diag_locate_line">跳到代码行</string>
+    <string name="diag_apply_fix">一键修复</string>
+    <string name="diag_ai_fix">让 AI 修复</string>
+    <string name="diag_run_title">最近运行结果</string>
+    <string name="diag_no_position">该诊断无法定位到具体的可编辑积木</string>
+
+    <!-- Projects -->
+    <string name="projects_templates">＋ 模板新建</string>
+    <string name="projects_import">导入 JSON</string>
+    <string name="projects_template_title">从模板新建</string>
+    <string name="projects_template_caption">内置示例流程，创建后可继续编辑</string>
+    <string name="projects_import_hint">支持单个 Project JSON 文件（≤ 2 MB、≤ 5000 块）。</string>
+    <string name="projects_import_failed">导入失败：%1$s</string>
+    <string name="projects_snapshots">历史快照（%1$d）</string>
+    <string name="projects_snapshot_empty">暂无自动快照：编辑时按分钟自动记录，最多保留 5 版。</string>
+    <string name="projects_snapshot_restore">恢复此版本</string>
+    <string name="projects_snapshot_meta">%1$d 块积木</string>
+
+    <!-- Device sections -->
+    <string name="device_section_device">设备</string>
+    <string name="device_section_inspector">检查器</string>
+    <string name="device_section_agent">AI 助手</string>
+
+    <!-- Code viewer -->
+    <string name="codeviewer_title">完整代码</string>
+    <string name="codeviewer_hint">行号、简单 JS 高亮与搜索；点击代码行可定位到对应积木</string>
+    <string name="codeviewer_search_hint">搜索代码…</string>
+    <string name="codeviewer_prev">上一个</string>
+    <string name="codeviewer_next">下一个</string>
 </resources>

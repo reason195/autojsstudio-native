@@ -5,13 +5,17 @@ import autojs6.mobile.studio.core.block.BlockPath
 import autojs6.mobile.studio.core.block.BlockTreeOps
 import autojs6.mobile.studio.core.codegen.CodeGen
 import autojs6.mobile.studio.core.diagnose.Diagnose
+import autojs6.mobile.studio.core.fix.QuickFix
+import autojs6.mobile.studio.core.model.Block
 import autojs6.mobile.studio.core.model.BlockType
 import autojs6.mobile.studio.core.model.DevicePlugins
 import autojs6.mobile.studio.core.model.Diagnostic
 import autojs6.mobile.studio.core.model.Project
+import autojs6.mobile.studio.core.model.ProjectTemplates
 import autojs6.mobile.studio.core.store.NewProjectKind
 import autojs6.mobile.studio.core.store.ProjectLibraryOps
 import autojs6.mobile.studio.core.store.ProjectLibraryState
+import autojs6.mobile.studio.core.store.ProjectSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -28,9 +32,16 @@ data class ProjectUiState(
     val library: ProjectLibraryState,
     val project: Project,
     val code: String,
+    val lineBlocks: List<String?> = emptyList(),
     val diagnostics: List<Diagnostic>,
+    /** 仅用于“AI 刚改写过”的提示条；通用撤销请用 [ProjectHolder.canUndo]。 */
     val undoProject: Project? = null,
     val hasBackup: Boolean = false,
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
+    val copiedBlocks: List<Block> = emptyList(),
+    /** 选中的积木 id：AI 改写只允许修改该积木子树。 */
+    val focusBlockId: String? = null,
 )
 
 class ProjectHolder(
@@ -39,6 +50,11 @@ class ProjectHolder(
     private val feedback: FeedbackHolder,
     private val plugins: () -> DevicePlugins,
 ) {
+    private val undoStack = ArrayDeque<Project>()
+    private val redoStack = ArrayDeque<Project>()
+    private var lastCoalesceKey: String? = null
+    private var lastCoalesceAt: Long = 0L
+
     private val _state = MutableStateFlow(derive(ProjectLibraryOps.createInitial(), DevicePlugins()))
     val state: StateFlow<ProjectUiState> = _state.asStateFlow()
 
@@ -61,13 +77,30 @@ class ProjectHolder(
         library: ProjectLibraryState,
         plugins: DevicePlugins,
         project: Project = ProjectLibraryOps.activeProject(library),
+        base: ProjectUiState? = null,
     ): ProjectUiState {
-        val code = CodeGen.generateCode(project)
-        return ProjectUiState(library, project, code, Diagnose.diagnose(code, plugins))
+        val generated = CodeGen.generate(project)
+        val focus = base?.focusBlockId?.takeIf { id -> BlockTreeOps.findById(project, id) != null }
+        return ProjectUiState(
+            library = library,
+            project = project,
+            code = generated.code,
+            lineBlocks = generated.lineBlocks,
+            diagnostics = Diagnose.diagnose(generated.code, plugins),
+            undoProject = base?.undoProject,
+            hasBackup = base?.hasBackup ?: false,
+            canUndo = undoStack.isNotEmpty(),
+            canRedo = redoStack.isNotEmpty(),
+            copiedBlocks = base?.copiedBlocks ?: emptyList(),
+            focusBlockId = focus,
+        )
     }
 
     suspend fun load() {
         val result = withContext(Dispatchers.IO) { container.projectRepository.load() }
+        undoStack.clear()
+        redoStack.clear()
+        lastCoalesceKey = null
         _state.value = derive(result.state, plugins()).copy(hasBackup = result.hasBackup)
         feedback.error(result.error)
         if (result.error == null || result.restoredFromBackup) {
@@ -84,16 +117,47 @@ class ProjectHolder(
     }
 
     private fun applyLibrary(library: ProjectLibraryState, notice: String?) {
-        _state.update { derive(library, plugins()).copy(hasBackup = it.hasBackup, undoProject = null) }
+        undoStack.clear()
+        redoStack.clear()
+        lastCoalesceKey = null
+        _state.update { derive(library, plugins(), base = it.copy(undoProject = null, focusBlockId = null)) }
         feedback.notice(notice)
         persist()
     }
 
-    /** 提交单个项目修改；notice 为 null 时保留现有通知（与旧行为一致）。 */
-    fun commit(project: Project, notice: String? = null, undoProject: Project? = current.undoProject) {
+    private fun pushUndo(project: Project) {
+        undoStack.addLast(project)
+        while (undoStack.size > MAX_UNDO) undoStack.removeFirst()
+    }
+
+    /**
+     * 提交单个项目修改。默认记录到撤销栈并按时间间隔记快照；
+     * [coalesceKey] 相同的连续编辑（如拖动数值）在 1.5 秒内合并为一步撤销。
+     */
+    fun commit(
+        project: Project,
+        notice: String? = null,
+        undoProject: Project? = null,
+        coalesceKey: String? = null,
+        recordUndo: Boolean = true,
+    ) {
+        val before = current.project
+        if (project == before) {
+            if (notice != null) feedback.notice(notice)
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (recordUndo) {
+            val coalesce = coalesceKey != null && coalesceKey == lastCoalesceKey && now - lastCoalesceAt < 1500L
+            if (!coalesce) pushUndo(before)
+            lastCoalesceKey = coalesceKey
+            lastCoalesceAt = now
+            redoStack.clear()
+        }
         _state.update {
-            val library = ProjectLibraryOps.updateProject(it.library, project)
-            derive(library, plugins(), project).copy(hasBackup = it.hasBackup, undoProject = undoProject)
+            val withSnapshot = ProjectLibraryOps.recordSnapshot(it.library, it.project, now)
+            val library = ProjectLibraryOps.updateProject(withSnapshot, project)
+            derive(library, plugins(), project, base = it.copy(undoProject = undoProject))
         }
         if (notice != null) feedback.notice(notice)
         persist()
@@ -105,8 +169,25 @@ class ProjectHolder(
 
     // --- library
     fun newProject(kind: NewProjectKind, name: String?) {
-        val (library, _) = ProjectLibraryOps.createProject(current.library, kind, name)
-        applyLibrary(library, "已创建新项目")
+        attempt({ ProjectLibraryOps.createProject(current.library, kind, name) }) { (library, project) ->
+            applyLibrary(library, "已创建新项目：${project.name}")
+        }
+    }
+
+    fun createFromTemplate(template: ProjectTemplates.Template) {
+        attempt({ ProjectLibraryOps.addProject(current.library, template.project, template.title) }) { (library, project) ->
+            applyLibrary(library, "已从模板新建：${project.name}")
+        }
+    }
+
+    fun importProjectJson(text: String) {
+        try {
+            val imported = container.projectRepository.parseImportedProject(text)
+            val (library, project) = ProjectLibraryOps.addProject(current.library, imported)
+            applyLibrary(library, "已导入项目：${project.name}")
+        } catch (error: Exception) {
+            feedback.report(error)
+        }
     }
 
     fun switch(id: String) = attempt({ ProjectLibraryOps.switchActive(current.library, id) }) { applyLibrary(it, "已切换项目") }
@@ -114,9 +195,19 @@ class ProjectHolder(
     fun duplicate(id: String) = attempt({ ProjectLibraryOps.duplicate(current.library, id) }) { applyLibrary(it.first, "已复制项目") }
     fun delete(id: String) = attempt({ ProjectLibraryOps.delete(current.library, id) }) { applyLibrary(it, "项目已删除") }
 
+    fun restoreSnapshot(projectId: String, snapshot: ProjectSnapshot) {
+        attempt({
+            val (library, restored) = ProjectLibraryOps.restoreSnapshot(current.library, projectId, snapshot)
+            val active = ProjectLibraryOps.switchActive(library, projectId)
+            ProjectLibraryOps.updateProject(active, restored)
+        }) { applyLibrary(it, "已恢复历史版本") }
+    }
+
     fun restoreBackup() {
         scope.launch {
             val result = withContext(Dispatchers.IO) { container.projectRepository.restoreBackup() }
+            undoStack.clear()
+            redoStack.clear()
             _state.value = derive(result.state, plugins()).copy(hasBackup = result.hasBackup)
             feedback.update {
                 it.copy(
@@ -140,14 +231,78 @@ class ProjectHolder(
     fun moveBlock(path: BlockPath, index: Int, delta: Int) =
         attempt({ BlockTreeOps.moveBlock(current.project, path, index, delta) }) { commit(it) }
 
-    fun updateBlockParams(path: BlockPath, index: Int, params: Map<String, JsonElement>) =
-        attempt({ BlockTreeOps.updateParams(current.project, path, index, params) }) { commit(it) }
+    fun moveBlockTo(path: BlockPath, fromIndex: Int, toIndex: Int) =
+        attempt({ BlockTreeOps.moveBlockTo(current.project, path, fromIndex, toIndex) }) {
+            commit(it, "已调整积木顺序")
+        }
 
-    // --- undo（AI 改写）
+    fun copyBlock(path: BlockPath, index: Int) = attempt({ BlockTreeOps.getBlocks(current.project, path)[index] }) { block ->
+        _state.update { it.copy(copiedBlocks = listOf(block)) }
+        feedback.notice("已复制积木，可在任意槽位粘贴")
+    }
+
+    fun cutBlock(path: BlockPath, index: Int) = attempt({ BlockTreeOps.removeBlock(current.project, path, index) }) { (next, removed) ->
+        _state.update { it.copy(copiedBlocks = listOf(removed)) }
+        commit(next, "已剪切积木")
+    }
+
+    fun pasteBlocks(path: BlockPath, atIndex: Int? = null) {
+        val source = current.copiedBlocks
+        if (source.isEmpty()) {
+            feedback.notice("剪贴板里还没有积木")
+            return
+        }
+        attempt({ BlockTreeOps.insertBlocks(current.project, path, atIndex, source) }) {
+            commit(it, "已粘贴 ${source.size} 个积木")
+        }
+    }
+
+    fun updateBlockParams(path: BlockPath, index: Int, params: Map<String, JsonElement>) =
+        attempt({ BlockTreeOps.updateParams(current.project, path, index, params) }) {
+            commit(it, coalesceKey = "params:${path.label()}:$index")
+        }
+
+    fun applyQuickFix(diagnostic: Diagnostic) {
+        attempt({ QuickFix.apply(current.project, diagnostic, current.lineBlocks).getOrThrow() }) {
+            commit(it, "已应用一键修复")
+        }
+    }
+
+    fun setAiFocus(blockId: String?) {
+        _state.update { state ->
+            val target = blockId?.takeIf { id -> BlockTreeOps.findById(state.project, id) != null }
+            state.copy(focusBlockId = target)
+        }
+    }
+
+    // --- undo / redo
     fun undo() {
-        val previous = current.undoProject ?: return
-        commit(previous, "已恢复改写前的项目", undoProject = null)
+        val previous = undoStack.removeLastOrNull() ?: return
+        redoStack.addLast(current.project)
+        lastCoalesceKey = null
+        _state.update {
+            val library = ProjectLibraryOps.updateProject(it.library, previous)
+            derive(library, plugins(), previous, base = it.copy(undoProject = null))
+        }
+        feedback.notice("已撤销")
+        persist()
+    }
+
+    fun redo() {
+        val next = redoStack.removeLastOrNull() ?: return
+        pushUndo(current.project)
+        lastCoalesceKey = null
+        _state.update {
+            val library = ProjectLibraryOps.updateProject(it.library, next)
+            derive(library, plugins(), next, base = it.copy(undoProject = null))
+        }
+        feedback.notice("已重做")
+        persist()
     }
 
     fun dismissUndo() = _state.update { it.copy(undoProject = null) }
+
+    private companion object {
+        const val MAX_UNDO = 20
+    }
 }

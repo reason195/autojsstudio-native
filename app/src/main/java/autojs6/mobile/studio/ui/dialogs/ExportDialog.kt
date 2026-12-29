@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
 import autojs6.mobile.studio.R
 import autojs6.mobile.studio.ui.StudioUiState
 import autojs6.mobile.studio.ui.StudioViewModel
@@ -94,6 +95,31 @@ fun ExportDialog(
             loading = working,
             modifier = Modifier.fillMaxWidth(),
         )
+        Spacer(Modifier.height(Spacing.sm))
+        GhostButton(
+            text = if (state.run.running) stringResource(R.string.run_running) else stringResource(R.string.run_button),
+            onClick = viewModel::runScript,
+            enabled = !state.run.running && state.code.isNotBlank() && !working,
+            color = StudioColors.Cyan,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        val run = state.run
+        if (run.output != null || run.error != null) {
+            Spacer(Modifier.height(Spacing.xs))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                run.toolName?.let { Tag(stringResource(R.string.run_tool_label, it), StudioColors.Cyan) }
+                if (run.savedOnly) Tag(stringResource(R.string.run_saved_only), StudioColors.Orange)
+                if (run.error != null) Tag(stringResource(R.string.run_error_label), StudioColors.Red)
+                Spacer(Modifier.weight(1f))
+                GhostButton(stringResource(R.string.run_clear), viewModel::clearRunResult)
+            }
+            Spacer(Modifier.height(Spacing.xs))
+            CodeBlock(run.error ?: run.output.orEmpty(), maxLines = 14)
+        }
         Spacer(Modifier.height(Spacing.sm))
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             GhostButton(stringResource(R.string.export_copy), {

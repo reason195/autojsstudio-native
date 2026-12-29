@@ -2,6 +2,7 @@ package autojs6.mobile.studio.core.store
 
 import android.content.Context
 import autojs6.mobile.studio.core.model.PROJECT_SCHEMA_VERSION
+import autojs6.mobile.studio.core.model.Project
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
@@ -111,6 +112,30 @@ class ProjectRepository internal constructor(private val directory: File) {
 
     fun exportProjectJson(state: ProjectLibraryState): String =
         json.encodeToString(ProjectLibraryState.serializer(), state)
+
+    /**
+     * Parses an imported project JSON file. Accepts a single Project object.
+     * Rejects malformed files, oversized projects and duplicate block ids so a
+     * bad import can never corrupt the active library.
+     */
+    fun parseImportedProject(text: String): Project {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) throw IllegalArgumentException("导入文件为空。")
+        if (trimmed.length > 2_000_000) throw IllegalArgumentException("导入文件过大（超过 2 MB）。")
+        val project = try {
+            json.decodeFromString(Project.serializer(), trimmed)
+        } catch (error: Exception) {
+            throw IllegalArgumentException("导入文件不是有效的项目 JSON：${error.message ?: "解析失败"}")
+        }
+        val blocks = autojs6.mobile.studio.core.block.BlockTreeOps.countProjectBlocks(project)
+        if (blocks > 5_000) throw IllegalArgumentException("导入项目包含过多积木（$blocks 块）。")
+        val uniqueIds = autojs6.mobile.studio.core.block.BlockTreeOps.collectIds(project).size
+        if (blocks != uniqueIds) throw IllegalArgumentException("导入项目包含重复或空的积木 ID，无法保证编辑安全。")
+        return project.copy(
+            id = project.id.ifBlank { "imported" },
+            name = project.name.trim().ifBlank { "导入项目" }.take(80),
+        )
+    }
 
     // ---- internals ----
 

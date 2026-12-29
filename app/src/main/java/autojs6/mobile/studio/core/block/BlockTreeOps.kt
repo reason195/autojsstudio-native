@@ -231,6 +231,97 @@ object BlockTreeOps {
         }
     }
 
+    /** A block located by its path and index inside the active project. */
+    data class BlockRef(
+        val path: BlockPath,
+        val index: Int,
+        val block: Block,
+        val depth: Int = 0,
+    )
+
+    /** Depth-first list of every block in the project (root flow first, then modules). */
+    fun flatten(project: Project): List<BlockRef> {
+        val out = mutableListOf<BlockRef>()
+        fun visit(path: BlockPath, blocks: List<Block>, depth: Int) {
+            blocks.forEachIndexed { index, block ->
+                out += BlockRef(path, index, block, depth)
+                BlockSlot.entries.forEach { slot ->
+                    val children = when (slot) {
+                        BlockSlot.BODY -> block.body
+                        BlockSlot.ELSE -> block.elseBlocks
+                        BlockSlot.CATCH -> block.catchBlocks
+                    }
+                    if (!children.isNullOrEmpty()) {
+                        visit(path.child(BlockPathStep(block.id, slot)), children, depth + 1)
+                    }
+                }
+            }
+        }
+        visit(BlockPath(), project.root, 0)
+        project.modules.forEachIndexed { moduleIndex, module ->
+            visit(BlockPath(moduleIndex = moduleIndex), module.blocks, 0)
+        }
+        return out
+    }
+
+    fun findById(project: Project, blockId: String): BlockRef? =
+        flatten(project).firstOrNull { it.block.id == blockId }
+
+    /** Inserts [source] blocks at [index], cloning them so every block id is unique. */
+    fun insertBlocks(project: Project, path: BlockPath, index: Int?, source: List<Block>): Project {
+        if (source.isEmpty()) return project
+        val existing = collectIds(project).toMutableSet()
+        fun clone(node: Block): Block {
+            val id = freshId(existing, node.id.ifBlank { node.type.wireName })
+            existing += id
+            return Block(
+                id = id,
+                type = node.type,
+                params = node.params.toMap(),
+                body = node.body?.map(::clone),
+                elseBlocks = node.elseBlocks?.map(::clone),
+                catchBlocks = node.catchBlocks?.map(::clone),
+            )
+        }
+        val clones = source.map(::clone)
+        return mutateBlocks(project, path) { blocks ->
+            val at = (index ?: blocks.size).coerceIn(0, blocks.size)
+            blocks.toMutableList().apply { addAll(at, clones) }
+        }
+    }
+
+    /** Removes the block at [index] and returns the removed block alongside the new project. */
+    fun removeBlock(project: Project, path: BlockPath, index: Int): Pair<Project, Block> {
+        val blocks = getBlocks(project, path)
+        val removed = blocks.getOrNull(index) ?: throw IndexOutOfBoundsException("积木索引无效：$index")
+        val next = mutateBlocks(project, path) { list ->
+            list.toMutableList().apply { removeAt(index) }
+        }
+        return next to removed
+    }
+
+    /** Moves a block to an arbitrary position inside the same list. */
+    fun moveBlockTo(project: Project, path: BlockPath, fromIndex: Int, toIndex: Int): Project {
+        val blocks = getBlocks(project, path)
+        if (blocks.getOrNull(fromIndex) == null) throw IndexOutOfBoundsException("积木索引无效：$fromIndex")
+        if (toIndex !in blocks.indices || toIndex == fromIndex) return project
+        return mutateBlocks(project, path) { list ->
+            list.toMutableList().apply {
+                val item = removeAt(fromIndex)
+                add(toIndex, item)
+            }
+        }
+    }
+
+    /** Replaces the block at [index] with a transform of itself. */
+    fun replaceBlock(project: Project, path: BlockPath, index: Int, block: Block): Project {
+        val blocks = getBlocks(project, path)
+        if (blocks.getOrNull(index) == null) throw IndexOutOfBoundsException("积木索引无效：$index")
+        return mutateBlocks(project, path) { list ->
+            list.mapIndexed { i, current -> if (i == index) block else current }
+        }
+    }
+
     fun updateParams(project: Project, path: BlockPath, index: Int, params: Map<String, JsonElement>): Project {
         val blocks = getBlocks(project, path)
         if (blocks.getOrNull(index) == null) throw IndexOutOfBoundsException("积木索引无效：$index")

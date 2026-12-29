@@ -2,6 +2,7 @@ package autojs6.mobile.studio.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -37,7 +38,7 @@ import autojs6.mobile.studio.core.mcp.McpTool
 import autojs6.mobile.studio.core.model.PluginState
 import autojs6.mobile.studio.native.saf.SafEntry
 import autojs6.mobile.studio.ui.McpPresetUi
-import autojs6.mobile.studio.ui.StudioPanel
+import autojs6.mobile.studio.ui.DeviceSection
 import autojs6.mobile.studio.ui.StudioUiState
 import autojs6.mobile.studio.ui.StudioViewModel
 import autojs6.mobile.studio.ui.components.Callout
@@ -56,6 +57,7 @@ import autojs6.mobile.studio.ui.components.StatusDot
 import autojs6.mobile.studio.ui.components.StudioCard
 import autojs6.mobile.studio.ui.components.StudioTextField
 import autojs6.mobile.studio.ui.components.Tag
+import autojs6.mobile.studio.ui.state.InspectorUiState
 import autojs6.mobile.studio.ui.theme.Spacing
 import autojs6.mobile.studio.ui.theme.StudioColors
 import autojs6.mobile.studio.ui.theme.StudioMono
@@ -66,11 +68,89 @@ import kotlinx.coroutines.launch
 fun DeviceScreen(
     state: StudioUiState,
     viewModel: StudioViewModel,
+    inspectorState: InspectorUiState,
+    section: DeviceSection,
+    onSectionChange: (DeviceSection) -> Unit,
     onRequestCapture: () -> Unit,
     onPickSaf: () -> Unit,
     onOpenAccessibility: () -> Unit,
     onOpenOverlayPermission: () -> Unit,
     onToolClick: (McpTool) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        DeviceSectionTabs(section, onSectionChange)
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when (section) {
+                DeviceSection.DEVICE -> DeviceContent(
+                    state = state,
+                    viewModel = viewModel,
+                    onRequestCapture = onRequestCapture,
+                    onPickSaf = onPickSaf,
+                    onOpenAccessibility = onOpenAccessibility,
+                    onOpenOverlayPermission = onOpenOverlayPermission,
+                    onToolClick = onToolClick,
+                    onOpenAgent = { onSectionChange(DeviceSection.AGENT) },
+                )
+                DeviceSection.INSPECTOR -> InspectorScreen(
+                    state = inspectorState,
+                    onRefresh = viewModel::inspectorRefresh,
+                    onSelect = viewModel::inspectorSelect,
+                    onQuery = viewModel::inspectorQuery,
+                    onAppendBlocks = viewModel::inspectorAppendBlocks,
+                    mcpConnected = state.mcp.connected,
+                )
+                DeviceSection.AGENT -> AgentScreen(state, viewModel)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeviceSectionTabs(section: DeviceSection, onSectionChange: (DeviceSection) -> Unit) {
+    val tabs = listOf(
+        DeviceSection.DEVICE to stringResource(R.string.device_section_device),
+        DeviceSection.INSPECTOR to stringResource(R.string.device_section_inspector),
+        DeviceSection.AGENT to stringResource(R.string.device_section_agent),
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.screenH, vertical = Spacing.xs),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        tabs.forEach { (item, label) ->
+            val active = item == section
+            Surface(
+                onClick = { onSectionChange(item) },
+                color = if (active) StudioColors.Lime.copy(alpha = 0.14f) else StudioColors.Panel,
+                shape = RoundedCornerShape(StudioRadius.md),
+                border = BorderStroke(1.dp, if (active) StudioColors.Lime.copy(alpha = 0.55f) else StudioColors.Line),
+                modifier = Modifier.weight(1f),
+            ) {
+                Box(
+                    modifier = Modifier.heightIn(min = 40.dp).padding(horizontal = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        color = if (active) StudioColors.Lime else StudioColors.Muted,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeviceContent(
+    state: StudioUiState,
+    viewModel: StudioViewModel,
+    onRequestCapture: () -> Unit,
+    onPickSaf: () -> Unit,
+    onOpenAccessibility: () -> Unit,
+    onOpenOverlayPermission: () -> Unit,
+    onToolClick: (McpTool) -> Unit,
+    onOpenAgent: () -> Unit,
 ) {
     var endpoint by remember(state.mcp.endpoint) { mutableStateOf(state.mcp.endpoint) }
     var token by remember { mutableStateOf("") }
@@ -283,7 +363,7 @@ fun DeviceScreen(
                         listOf(
                             MenuAction(stringResource(R.string.device_refresh_tools), viewModel::refreshTools, enabled = state.mcp.connected),
                             MenuAction(stringResource(R.string.device_refresh_info), { viewModel.refreshDeviceInfo() }),
-                            MenuAction(stringResource(R.string.device_privacy), { viewModel.setPanel(StudioPanel.AGENT) }),
+                            MenuAction(stringResource(R.string.device_privacy), { onOpenAgent() }),
                             MenuAction(stringResource(R.string.device_disconnect), viewModel::disconnectMcp, enabled = state.mcp.connected, destructive = true),
                         ),
                     )

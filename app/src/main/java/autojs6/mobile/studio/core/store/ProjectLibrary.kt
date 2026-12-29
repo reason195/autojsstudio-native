@@ -7,10 +7,18 @@ import autojs6.mobile.studio.core.model.newBlankProject
 import kotlinx.serialization.Serializable
 
 @Serializable
+data class ProjectSnapshot(
+    val at: Long,
+    val project: Project,
+)
+
+@Serializable
 data class ProjectLibraryState(
     val schemaVersion: Int = PROJECT_SCHEMA_VERSION,
     val activeProjectId: String,
     val projects: List<Project>,
+    /** Per-project automatic snapshots (newest last), capped by [ProjectLibraryOps.MAX_SNAPSHOTS]. */
+    val snapshots: Map<String, List<ProjectSnapshot>> = emptyMap(),
 )
 
 enum class NewProjectKind { BLANK, SAMPLE }
@@ -70,6 +78,7 @@ object ProjectLibraryOps {
         return ProjectLibraryState(
             activeProjectId = project.id,
             projects = listOf(project) + state.projects,
+            snapshots = state.snapshots,
         ) to project
     }
 
@@ -107,7 +116,67 @@ object ProjectLibraryOps {
         val remaining = state.projects.filterNot { it.id == projectId }
         if (remaining.isEmpty()) return createInitial()
         val active = if (state.activeProjectId == projectId) remaining.first().id else state.activeProjectId
-        return state.copy(activeProjectId = active, projects = remaining)
+        return state.copy(
+            activeProjectId = active,
+            projects = remaining,
+            snapshots = state.snapshots - projectId,
+        )
+    }
+
+    const val MAX_SNAPSHOTS = 5
+    const val SNAPSHOT_INTERVAL_MS = 60_000L
+
+    /** Adds [project] as a new active entry, assigning a unique id and name when needed. */
+    fun addProject(
+        state: ProjectLibraryState,
+        project: Project,
+        desiredName: String? = null,
+    ): Pair<ProjectLibraryState, Project> {
+        val existingIds = state.projects.map { it.id }.toSet()
+        val existingNames = state.projects.map { it.name }.toSet()
+        val id = uniqueId(project.id.ifBlank { "project" }, existingIds)
+        val name = uniqueName(desiredName?.trim()?.takeIf { it.isNotEmpty() } ?: project.name, existingNames)
+        val added = project.copy(id = id, name = name)
+        return ProjectLibraryState(
+            activeProjectId = added.id,
+            projects = listOf(added) + state.projects,
+            snapshots = state.snapshots,
+        ) to added
+    }
+
+    fun snapshotsFor(state: ProjectLibraryState, projectId: String): List<ProjectSnapshot> =
+        state.snapshots[projectId].orEmpty()
+
+    /**
+     * Records a snapshot of [project] when the last one is older than [minIntervalMs].
+     * Keeps at most [limit] snapshots per project so the library file stays small.
+     */
+    fun recordSnapshot(
+        state: ProjectLibraryState,
+        project: Project,
+        now: Long,
+        limit: Int = MAX_SNAPSHOTS,
+        minIntervalMs: Long = SNAPSHOT_INTERVAL_MS,
+    ): ProjectLibraryState {
+        if (limit <= 0) return state
+        val existing = state.snapshots[project.id].orEmpty()
+        if (existing.isNotEmpty() && now - existing.last().at < minIntervalMs) return state
+        if (existing.isNotEmpty() && existing.last().project == project) return state
+        val next = (existing + ProjectSnapshot(now, project)).takeLast(limit)
+        return state.copy(snapshots = state.snapshots + (project.id to next))
+    }
+
+    fun restoreSnapshot(
+        state: ProjectLibraryState,
+        projectId: String,
+        snapshot: ProjectSnapshot,
+    ): Pair<ProjectLibraryState, Project> {
+        require(state.projects.any { it.id == projectId }) { "未找到要恢复的项目。" }
+        val restored = snapshot.project.copy(
+            id = projectId,
+            name = state.projects.first { it.id == projectId }.name,
+        )
+        return state to restored
     }
 
     fun updateProject(state: ProjectLibraryState, project: Project): ProjectLibraryState {
